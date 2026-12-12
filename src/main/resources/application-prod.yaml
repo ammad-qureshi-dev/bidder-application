@@ -130,4 +130,4 @@ feature-flag:
   run-recompute-highest-bids-after-bid-expires: ${RUN_RECOMPUTE_HIGHEST_BIDS:true}
 
   # temporarily turn off until an email client is ready. Notifications will be paused as well until a client is ready
-  send-notifications: false
+  send-notifications: true
