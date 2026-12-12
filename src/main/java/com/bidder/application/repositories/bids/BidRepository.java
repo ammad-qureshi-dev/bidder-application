@@ -18,6 +18,7 @@ public interface BidRepository extends JpaRepository<Bid, UUID> {
 			select b
 			from Bid b
 			where b.expiresAt <= CURRENT_TIMESTAMP
+			and b.status != com.bidder.application.models.enums.bids.BidStatus.EXPIRED
 			""")
   List<Bid> findItemIdsWithExpiredBids();
 
