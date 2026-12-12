@@ -28,6 +28,22 @@ public class AppUserService {
     return appUserRepository.findById(userId).orElseThrow();
   }
 
+  public String getFullName(UUID userId) {
+    return getAppUserById(userId).getFullName();
+  }
+
+  public Map<UUID, String> getFullNames(Collection<UUID> userIds) {
+    if (userIds == null || userIds.isEmpty()) {
+      return Collections.emptyMap();
+    }
+
+    var fullNames = new HashMap<UUID, String>();
+    appUserRepository
+        .findAllById(userIds)
+        .forEach(appUser -> fullNames.put(appUser.getId(), appUser.getFullName()));
+    return fullNames;
+  }
+
   public AppUser getAppUserByEmail(@NotNull String email) {
     return appUserRepository.findByEmail(email).orElseThrow();
   }

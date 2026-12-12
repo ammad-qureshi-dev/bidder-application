@@ -16,6 +16,7 @@ import com.bidder.application.mappers.bids.BidMapper;
 import com.bidder.application.models.entities.bids.Bid;
 import com.bidder.application.models.enums.bids.BidStatus;
 import com.bidder.application.repositories.bids.BidRepository;
+import com.bidder.application.services.auth.AppUserService;
 import com.bidder.application.services.catalog.AuctionService;
 import com.bidder.application.services.catalog.ItemService;
 import java.util.*;
@@ -42,6 +43,7 @@ public class BidService {
   private final AuctionService auctionService;
   private final KafkaTemplate<String, Object> kafkaTemplate;
   private final BidValidation bidValidation;
+  private final AppUserService appUserService;
 
   @Transactional
   public UUID createBid(BidRequest request, UUID bidderId) throws IllegalAccessException {
@@ -55,6 +57,8 @@ public class BidService {
               TemplateName.BID_REQUEST_SENT,
               null,
               Map.of(
+                  "fullName",
+                  appUserService.getFullName(bidderId),
                   "bidAmount",
                   request.amount(),
                   "itemName",
@@ -80,7 +84,11 @@ public class BidService {
     if (newBidId != null) {
       kafkaTemplate.send(
           EventTopics.NOTIFICATION.getTopic(),
-          new NotifyRequest(bidderId, TemplateName.BID_REQUEST_SENT, null, Map.of()));
+          new NotifyRequest(
+              bidderId,
+              TemplateName.BID_REQUEST_SENT,
+              null,
+              Map.of("fullName", appUserService.getFullName(bidderId))));
     }
 
     return newBidId;
@@ -187,7 +195,13 @@ public class BidService {
             bid.getBidderId(),
             TemplateName.BID_REQUEST_ACCEPTED,
             null,
-            Map.of("title", item.title(), "auctionUrl", generateAuctionHomeUrl())));
+            Map.of(
+                "fullName",
+                appUserService.getFullName(bid.getBidderId()),
+                "title",
+                item.title(),
+                "auctionUrl",
+                generateAuctionHomeUrl())));
 
     itemService.acceptingBids(item.id(), new AcceptingBidsRequest(false));
   }
@@ -261,6 +275,8 @@ public class BidService {
             TemplateName.BID_REQUEST_REJECTED,
             null,
             Map.of(
+                "fullName",
+                appUserService.getFullName(bid.getBidderId()),
                 "itemName",
                 request.itemName(),
                 "bidAmount",
@@ -296,7 +312,13 @@ public class BidService {
               bid.getBidderId(),
               TemplateName.LEADING_BID,
               null,
-              Map.of("title", title, "auctionUrl", generateAuctionHomeUrl())));
+              Map.of(
+                  "fullName",
+                  appUserService.getFullName(bid.getBidderId()),
+                  "title",
+                  title,
+                  "auctionUrl",
+                  generateAuctionHomeUrl())));
     }
 
     var nextHighestBid = nextBid.get();
@@ -327,7 +349,13 @@ public class BidService {
             bid.getBidderId(),
             TemplateName.EXPIRED_BID,
             null,
-            Map.of("amount", bid.getAmount(), "auctionUrl", generateAuctionHomeUrl())));
+            Map.of(
+                "fullName",
+                appUserService.getFullName(bid.getBidderId()),
+                "amount",
+                bid.getAmount(),
+                "auctionUrl",
+                generateAuctionHomeUrl())));
 
     promoteBid(bid, item.get().title());
   }

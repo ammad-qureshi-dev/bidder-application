@@ -20,6 +20,7 @@ import com.bidder.application.models.entities.catalog.Item;
 import com.bidder.application.models.enums.bids.BidStatus;
 import com.bidder.application.models.enums.catalog.AuctionStatus;
 import com.bidder.application.repositories.catalog.AuctionRepository;
+import com.bidder.application.services.auth.AppUserService;
 import com.bidder.application.services.bids.BidService;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -48,6 +49,7 @@ public class AuctionService {
   // lazy: BidService also depends on AuctionService
   @Lazy private final BidService bidService;
   private final KafkaTemplate<String, Object> kafkaTemplate;
+  private final AppUserService appUserService;
 
   public UUID createAuction(AuctionRequest request, UUID appUserId) {
     var isFutureDated = isFutureDated(request.startTime());
@@ -211,6 +213,12 @@ public class AuctionService {
     bidService.internalBulkUpdateBidsStatuses(
         bidsById.keySet().stream().toList(), BidStatus.WINNER);
 
+    var fullNames =
+        appUserService.getFullNames(
+            bidsById.values().stream()
+                .map(BidSummaryResponse::bidderId)
+                .collect(Collectors.toSet()));
+
     // per bidder Id send message
     for (var item : itemsWithBids) {
       var bid = bidsById.get(item.getHighestBidId());
@@ -228,6 +236,8 @@ public class AuctionService {
               TemplateName.BID_REQUEST_ACCEPTED,
               null,
               Map.of(
+                  "fullName",
+                  fullNames.getOrDefault(bid.bidderId(), ""),
                   "itemName",
                   item.getTitle(),
                   "bidAmount",
@@ -266,6 +276,8 @@ public class AuctionService {
         templateData = new HashMap<>(Map.of(AUCTION_URL, auctionUrl, "title", auction.getTitle()));
       }
     }
+
+    templateData.put("fullName", appUserService.getFullName(auction.getOwnerId()));
 
     var notifyRequest = new NotifyRequest(auction.getOwnerId(), templateName, null, templateData);
 
