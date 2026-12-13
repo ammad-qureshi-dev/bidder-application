@@ -70,12 +70,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         // controllers read the caller via @AuthenticationPrincipal(expression = "id")
         AppUser principal = new AppUser(userId, username, null, null);
+        principal.setRole(jwtService.extractRole(jwt));
 
         UsernamePasswordAuthenticationToken authentication =
             new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
 
         authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-
         SecurityContextHolder.getContext().setAuthentication(authentication);
       }
     }

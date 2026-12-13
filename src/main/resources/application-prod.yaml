@@ -114,6 +114,9 @@ cookies:
 auth:
   registration-pwd:
     allow-simple: false
+  admin:
+    email: ${ADMIN_EMAIL}
+    pwd: ${ADMIN_PWD}
 
 token-expiry:
   password-reset: 300 # 5mins

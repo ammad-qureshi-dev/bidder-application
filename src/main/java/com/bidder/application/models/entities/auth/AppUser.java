@@ -48,6 +48,10 @@ public class AppUser extends BaseEntity implements UserDetails {
   @Enumerated(EnumType.STRING)
   private ContactType preferredContactMethod;
 
+  @Enumerated(EnumType.STRING)
+  @Builder.Default
+  private UserRole role = UserRole.USER;
+
   public AppUser(UUID id, String email, String phoneNumber, String password) {
     this.id = id;
     this.email = email;
@@ -73,7 +77,8 @@ public class AppUser extends BaseEntity implements UserDetails {
 
   @Override
   public Collection<? extends GrantedAuthority> getAuthorities() {
-    return List.of(new SimpleGrantedAuthority("ROLE_USER"));
+    var r = role != null ? role : UserRole.USER;
+    return List.of(new SimpleGrantedAuthority("ROLE_" + r.name()));
   }
 
   @Override

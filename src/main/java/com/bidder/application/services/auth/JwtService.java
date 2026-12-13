@@ -3,6 +3,7 @@ bidder.app */
 package com.bidder.application.services.auth;
 
 import com.bidder.application.models.entities.auth.AppUser;
+import com.bidder.application.models.entities.auth.UserRole;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
@@ -66,6 +67,9 @@ public class JwtService {
   public String generateToken(AppUser appUser) {
     var extraClaims = new HashMap<String, Object>();
     extraClaims.put("id", appUser.getId());
+    // users created before roles existed have a null role column
+    var role = appUser.getRole() != null ? appUser.getRole() : UserRole.USER;
+    extraClaims.put("role", role.name());
     return generateToken(extraClaims, appUser);
   }
 
@@ -107,6 +111,11 @@ public class JwtService {
     var headers = new HttpHeaders();
     headers.add(HttpHeaders.SET_COOKIE, expiredCookie.toString());
     return headers;
+  }
+
+  public UserRole extractRole(String token) {
+    String role = extractClaim(token, c -> c.get("role", String.class));
+    return role != null ? UserRole.valueOf(role) : UserRole.USER;
   }
 
   private boolean isTokenExpired(String token) {

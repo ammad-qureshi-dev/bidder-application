@@ -12,6 +12,7 @@ import com.bidder.application.controllers.dtos.response.auth.AuthResponse;
 import com.bidder.application.mappers.auth.AppUserMapper;
 import com.bidder.application.models.entities.auth.AccountVerification;
 import com.bidder.application.models.entities.auth.AppUser;
+import com.bidder.application.models.entities.auth.UserRole;
 import com.bidder.application.models.enums.auth.AccountReminderStatus;
 import com.bidder.application.models.enums.auth.TokenType;
 import com.bidder.application.repositories.auth.AccessTokenRepository;
@@ -49,6 +50,9 @@ public class AuthService {
   @Value("${token-expiry.account-verification}")
   private int accountVerificationExpiry;
 
+  @Value("${auth.admin.email:}")
+  private String adminEmail;
+
   // 30 days
   private static long ACCOUNT_VERIFICATION_EXPIRATION_LENGTH_SECONDS = 2592000;
 
@@ -65,6 +69,12 @@ public class AuthService {
             .expirationDate(now.plusSeconds(ACCOUNT_VERIFICATION_EXPIRATION_LENGTH_SECONDS))
             .status(null)
             .build());
+
+    if (!adminEmail.isBlank() && adminEmail.equalsIgnoreCase(user.getEmail())) {
+      user.setRole(UserRole.ADMIN);
+    } else {
+      user.setRole(UserRole.USER);
+    }
 
     appUserRepository.save(user);
 
