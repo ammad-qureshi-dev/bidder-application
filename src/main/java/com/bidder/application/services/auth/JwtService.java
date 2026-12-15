@@ -2,8 +2,10 @@
 bidder.app */
 package com.bidder.application.services.auth;
 
+import com.bidder.application.configs.admin.AppConfig;
 import com.bidder.application.models.entities.auth.AppUser;
 import com.bidder.application.models.entities.auth.UserRole;
+import com.bidder.application.services.admin.AppConfigurationService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
@@ -16,6 +18,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
@@ -23,19 +26,13 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class JwtService {
 
   @Value("${jwt.secret}")
   private String secretKey;
 
-  @Value("${cookies.secure}")
-  private boolean cookiesSecure;
-
-  @Value("${cookies.sameSite}")
-  private String cookiesSameSite;
-
-  @Value("${cookies.httpOnly}")
-  private boolean httpOnly;
+  private final AppConfigurationService appConfigurationService;
 
   public UUID extractAppUserId(String token) {
     String id = extractClaim(token, claims -> claims.get("id", String.class));
@@ -85,10 +82,10 @@ public class JwtService {
 
   public ResponseCookie generateTokenCookie(String token) {
     return ResponseCookie.from("token", token)
-        .httpOnly(httpOnly)
-        .secure(cookiesSecure)
+        .httpOnly(appConfigurationService.getRequired(AppConfig.COOKIES_HTTP_ONLY, Boolean.class))
+        .secure(appConfigurationService.getRequired(AppConfig.COOKIES_SECURE, Boolean.class))
         .path("/")
-        .sameSite(cookiesSameSite)
+        .sameSite(appConfigurationService.getRequired(AppConfig.COOKIES_SAME_SITE))
         .maxAge(Duration.ofHours(1))
         .build();
   }
@@ -102,10 +99,11 @@ public class JwtService {
   public HttpHeaders clearTokenCookieHeader() {
     var expiredCookie =
         ResponseCookie.from("token", "")
-            .httpOnly(httpOnly)
-            .secure(cookiesSecure)
+            .httpOnly(
+                appConfigurationService.getRequired(AppConfig.COOKIES_HTTP_ONLY, Boolean.class))
+            .secure(appConfigurationService.getRequired(AppConfig.COOKIES_SECURE, Boolean.class))
             .path("/")
-            .sameSite(cookiesSameSite)
+            .sameSite(appConfigurationService.getRequired(AppConfig.COOKIES_SAME_SITE))
             .maxAge(Duration.ZERO)
             .build();
     var headers = new HttpHeaders();

@@ -24,6 +24,10 @@ public interface AppUserRepository extends JpaRepository<AppUser, UUID> {
 
   Optional<AppUser> findByPhoneNumber(String phoneNumber);
 
+  Optional<AppUser> findByEmailIgnoreCase(String email);
+
+  List<AppUser> findAllByRoleIsNull();
+
   @Query(
       value =
           """

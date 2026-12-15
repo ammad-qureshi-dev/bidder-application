@@ -3,12 +3,11 @@ bidder.app */
 package com.bidder.application.configs.security;
 
 import com.bidder.application.controllers.filters.JwtAuthenticationFilter;
+import com.bidder.application.services.admin.AppConfigurationService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -19,7 +18,6 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 @Configuration
 @EnableWebSecurity
@@ -31,9 +29,7 @@ public class SecurityConfig {
 
   private final List<String> whitelistEndpoints;
 
-  // comma-separated, e.g. "https://biddr-frontend.onrender.com,http://localhost:3000"
-  @Value("${client-url}")
-  private String clientUrls;
+  private final AppConfigurationService appConfigurationService;
 
   // under /identity-and-auth/api/v1/auth/** (public) but they act on the logged-in user
   private static final String[] AUTHENTICATED_AUTH_ENDPOINTS = {
@@ -85,24 +81,19 @@ public class SecurityConfig {
     return http.build();
   }
 
+  // Built per request so a client-url change in the database applies without a restart
+  // (lookups are cached for a minute).
   @Bean
   public CorsConfigurationSource corsConfigurationSource() {
-    CorsConfiguration config = new CorsConfiguration();
-    // origins must match the browser's Origin header exactly, so drop whitespace and trailing
-    // slashes
-    config.setAllowedOrigins(
-        Arrays.stream(clientUrls.split(","))
-            .map(String::trim)
-            .filter(url -> !url.isEmpty())
-            .map(url -> url.replaceAll("/+$", ""))
-            .toList());
-    config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
-    config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With"));
-    config.setAllowCredentials(true);
-    config.setExposedHeaders(List.of("Authorization"));
-
-    UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-    source.registerCorsConfiguration("/**", config);
-    return source;
+    return request -> {
+      CorsConfiguration config = new CorsConfiguration();
+      // origins must match the browser's Origin header exactly; getClientUrls() trims them
+      config.setAllowedOrigins(appConfigurationService.getClientUrls());
+      config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+      config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With"));
+      config.setAllowCredentials(true);
+      config.setExposedHeaders(List.of("Authorization"));
+      return config;
+    };
   }
 }

@@ -20,6 +20,7 @@ import com.bidder.application.models.entities.catalog.Item;
 import com.bidder.application.models.enums.bids.BidStatus;
 import com.bidder.application.models.enums.catalog.AuctionStatus;
 import com.bidder.application.repositories.catalog.AuctionRepository;
+import com.bidder.application.services.admin.AppConfigurationService;
 import com.bidder.application.services.auth.AppUserService;
 import com.bidder.application.services.bids.BidService;
 import java.time.Instant;
@@ -30,7 +31,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import models.TemplateName;
 import models.dtos.request.NotifyRequest;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Pageable;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -42,8 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class AuctionService {
 
-  @Value("${client-url}")
-  private String clientUrl;
+  private final AppConfigurationService appConfigurationService;
 
   private final AuctionRepository auctionRepository;
   // lazy: BidService also depends on AuctionService
@@ -334,6 +333,6 @@ public class AuctionService {
   }
 
   private String generateAuctionUrl(UUID auctionId) {
-    return clientUrl + "/auctions/" + auctionId;
+    return appConfigurationService.getClientUrl() + "/auctions/" + auctionId;
   }
 }

@@ -5,6 +5,7 @@ package com.bidder.application.services.auth;
 import static com.bidder.application.utils.Constants.ExceptionMessages.INVALID_CREDENTIALS;
 import static com.bidder.application.utils.Constants.ExceptionMessages.INVALID_PASSWORD_FORMAT;
 
+import com.bidder.application.configs.admin.AppConfig;
 import com.bidder.application.configs.kafka.EventTopics;
 import com.bidder.application.controllers.dtos.request.auth.LoginRequest;
 import com.bidder.application.controllers.dtos.request.auth.RegisterAppUserRequest;
@@ -17,6 +18,7 @@ import com.bidder.application.models.enums.auth.AccountReminderStatus;
 import com.bidder.application.models.enums.auth.TokenType;
 import com.bidder.application.repositories.auth.AccessTokenRepository;
 import com.bidder.application.repositories.auth.AppUserRepository;
+import com.bidder.application.services.admin.AppConfigurationService;
 import com.bidder.application.utils.auth.HashingUtil;
 import java.time.Instant;
 import java.util.Map;
@@ -25,7 +27,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import models.*;
 import models.dtos.request.NotifyRequest;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.AuthenticationException;
@@ -43,15 +44,7 @@ public class AuthService {
   private final PasswordService passwordService;
   private final KafkaTemplate<String, Object> kafkaTemplate;
   private final AccessTokenRepository accessTokenRepository;
-
-  @Value("${client-url}")
-  private String clientUrl;
-
-  @Value("${token-expiry.account-verification}")
-  private int accountVerificationExpiry;
-
-  @Value("${auth.admin.email:}")
-  private String adminEmail;
+  private final AppConfigurationService appConfigurationService;
 
   // 30 days
   private static long ACCOUNT_VERIFICATION_EXPIRATION_LENGTH_SECONDS = 2592000;
@@ -70,6 +63,7 @@ public class AuthService {
             .status(null)
             .build());
 
+    var adminEmail = appConfigurationService.getRequired(AppConfig.ADMIN_EMAIL);
     if (!adminEmail.isBlank() && adminEmail.equalsIgnoreCase(user.getEmail())) {
       user.setRole(UserRole.ADMIN);
     } else {
@@ -86,7 +80,8 @@ public class AuthService {
             user.getId(),
             TemplateName.WELCOME_REGISTRATION,
             recipientConfig,
-            Map.of("fullName", user.getFullName(), "appUrl", clientUrl));
+            Map.of(
+                "fullName", user.getFullName(), "appUrl", appConfigurationService.getClientUrl()));
     kafkaTemplate.send("notification", notificationRequest);
 
     return new AuthResponse(token, user.getId());
@@ -140,14 +135,18 @@ public class AuthService {
 
     var token =
         passwordService.generateAndSaveToken(
-            appUser, TokenType.VERIFICATION, accountVerificationExpiry);
+            appUser,
+            TokenType.VERIFICATION,
+            appConfigurationService.getRequired(
+                AppConfig.ACCOUNT_VERIFICATION_EXPIRY, Integer.class));
 
     if (token.isEmpty()) {
       log.info("Account Verification Token already exists for app-user-id = {}", appUserId);
       return;
     }
 
-    var verificationUrl = clientUrl + "/verify-account?token=" + token.get();
+    var verificationUrl =
+        appConfigurationService.getClientUrl() + "/verify-account?token=" + token.get();
 
     kafkaTemplate.send(
         EventTopics.NOTIFICATION.getTopic(),

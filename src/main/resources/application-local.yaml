@@ -22,6 +22,9 @@ spring:
         time_zone: UTC
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
+        # with ddl-auto: update, also create missing schemas (e.g. admin) instead of failing
+        hbm2ddl:
+          create_namespaces: true
   output:
     ansi:
       enabled: ALWAYS
@@ -59,36 +62,19 @@ whitelist-endpoints:
   - /catalog/api/v1/auction/*/items
   - /catalog/api/v1/auction/*/details
   - /catalog/api/v1/auction/view/*
+  - /api/v1/client-config
 
 # ---------- security + auth ----------
 jwt:
   secret: ${JWT_SECRET}
 
-cookies:
-  secure: false
-  sameSite: Lax
-  httpOnly: false
-
-client:
-  url: http://localhost:3000
-
 # ---------- auth ----------
+# client-url, token expiries, cookies and auth.admin.email / allow-simple now live in
+# admin.app_configuration (see AppConfig); change them through /api/admin/v1/configs
 auth:
-  registration-pwd:
-    allow-simple: true
   admin:
-    email: ${ADMIN_EMAIL}
-    pwd: ${ADMIN_PWD}
+    pwd: ${ADMIN_PWD:}
 
-token-expiry:
-  password-reset: 300 # 5mins
-  account-verification: 900 # 15mins
-
-# ---------- bids + catalog ----------
-client-url: http://localhost:3000
-
-# ---------- feature flags ----------
-feature-flag:
-  run-close-auction-schedule-job: false
-  run-recompute-highest-bids-after-bid-expires: true
-  send-notifications: false
+# ---------- app configuration (admin.app_configuration rows for this environment) ----------
+app:
+  environment: DEVELOPMENT

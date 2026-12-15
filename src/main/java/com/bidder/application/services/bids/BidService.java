@@ -16,16 +16,17 @@ import com.bidder.application.mappers.bids.BidMapper;
 import com.bidder.application.models.entities.bids.Bid;
 import com.bidder.application.models.enums.bids.BidStatus;
 import com.bidder.application.repositories.bids.BidRepository;
+import com.bidder.application.services.admin.AppConfigurationService;
 import com.bidder.application.services.auth.AppUserService;
 import com.bidder.application.services.catalog.AuctionService;
 import com.bidder.application.services.catalog.ItemService;
+import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import models.TemplateName;
 import models.dtos.request.NotifyRequest;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,8 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class BidService {
 
-  @Value("${client-url}")
-  private String clientUrl;
+  private final AppConfigurationService appConfigurationService;
 
   private final BidRepository bidRepository;
   private final ItemService itemService;
@@ -326,6 +326,7 @@ public class BidService {
     bidRepository.save(nextHighestBid);
   }
 
+  @Transactional
   public void processExpiredBid(final Bid bid) {
     bid.setStatus(BidStatus.EXPIRED);
 
@@ -408,11 +409,11 @@ public class BidService {
   }
 
   private String generateAuctionUrl(UUID auctionId, UUID itemId) {
-    return clientUrl + "/auctions/" + auctionId + "/items/" + itemId;
+    return appConfigurationService.getClientUrl() + "/auctions/" + auctionId + "/items/" + itemId;
   }
 
   private String generateAuctionHomeUrl() {
-    return clientUrl + "/auctions";
+    return appConfigurationService.getClientUrl() + "/auctions";
   }
 
   public void internalBulkUpdateBidsStatuses(List<UUID> bidIds, BidStatus status) {
@@ -424,5 +425,16 @@ public class BidService {
     var bids = bidRepository.findAllById(bidIds);
     bids.forEach(e -> e.setStatus(status));
     bidRepository.saveAll(bids);
+  }
+
+  public int processExpiredBids() {
+    var expiredBids = bidRepository.findItemIdsWithExpiredBids();
+    if (expiredBids.isEmpty()) {
+      log.info("No items found with expired bids @ {}", Instant.now());
+      return 0;
+    }
+
+    expiredBids.forEach(this::processExpiredBid);
+    return expiredBids.size();
   }
 }

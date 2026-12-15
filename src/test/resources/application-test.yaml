@@ -19,3 +19,14 @@ management:
   endpoints:
     web:
       base-path: /api/v1/actuator
+
+# test database starts empty, so admin.app_configuration has no rows; these stand in for them
+# (AppConfigurationService falls back to a property of the same name)
+client-url: http://localhost:3000
+token-expiry-password-reset: 300
+token-expiry-account-verification: 900
+auth-registration-pwd-allow-simple: true
+auth-admin-email: ""
+cookies-secure: false
+cookies-same-site: Lax
+cookies-http-only: false

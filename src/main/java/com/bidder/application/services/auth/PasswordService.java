@@ -2,6 +2,7 @@
 bidder.app */
 package com.bidder.application.services.auth;
 
+import com.bidder.application.configs.admin.AppConfig;
 import com.bidder.application.configs.kafka.EventTopics;
 import com.bidder.application.controllers.dtos.request.auth.PasswordResetLinkRequest;
 import com.bidder.application.controllers.dtos.request.auth.TokenRequest;
@@ -10,6 +11,7 @@ import com.bidder.application.models.entities.auth.AppUser;
 import com.bidder.application.models.enums.auth.TokenType;
 import com.bidder.application.repositories.auth.AccessTokenRepository;
 import com.bidder.application.repositories.auth.AppUserRepository;
+import com.bidder.application.services.admin.AppConfigurationService;
 import com.bidder.application.utils.auth.HashingUtil;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
@@ -21,7 +23,6 @@ import lombok.extern.slf4j.Slf4j;
 import models.ContactType;
 import models.TemplateName;
 import models.dtos.request.NotifyRequest;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 
@@ -29,18 +30,6 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class PasswordService {
-
-  @Value("${client-url}")
-  private String clientUrl;
-
-  @Value("${auth.registration-pwd.allow-simple}")
-  private boolean allowSimplePassword;
-
-  @Value("${token-expiry.password-reset}")
-  private int passwordResetExpiry;
-
-  @Value("${token-expiry.account-verification}")
-  private int accountVerificationExpiry;
 
   private static final String PASSWORD_REGEX =
       "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).{8,}$";
@@ -51,6 +40,7 @@ public class PasswordService {
   private static final Pattern PHONE_PATTERN = Pattern.compile("^\\+?[1-9]\\d{7,14}$");
 
   private final AppUserService appUserService;
+  private final AppConfigurationService appConfigurationService;
   private final AppUserRepository appUserRepository;
   private final AccessTokenRepository accessTokenRepository;
   private final KafkaTemplate<String, Object> kafkaTemplate;
@@ -73,14 +63,14 @@ public class PasswordService {
       recipientConfig = Map.of(contactType, appUser.getEmail());
     }
 
-    var token = generateAndSaveToken(appUser, TokenType.PASSWORD_RESET, passwordResetExpiry);
+    var token = generateAndSaveToken(appUser, TokenType.PASSWORD_RESET, passwordResetExpiry());
 
     if (token.isEmpty()) {
       log.info("Password Reset Token already exists for app-user with id = {}", appUser.getId());
       return;
     }
 
-    var resetUrl = clientUrl + "/password/reset?token=" + token.get();
+    var resetUrl = appConfigurationService.getClientUrl() + "/password/reset?token=" + token.get();
     kafkaTemplate.send(
         EventTopics.NOTIFICATION.getTopic(),
         new NotifyRequest(
@@ -91,7 +81,7 @@ public class PasswordService {
                 "fullName",
                 appUser.getFullName(),
                 "expiryMinutes",
-                passwordResetExpiry / 60,
+                passwordResetExpiry() / 60,
                 "resetUrl",
                 resetUrl)));
   }
@@ -129,7 +119,7 @@ public class PasswordService {
   }
 
   public boolean isValidPassword(String password) {
-    if (allowSimplePassword) {
+    if (appConfigurationService.getRequired(AppConfig.ALLOW_SIMPLE_PASSWORD, Boolean.class)) {
       return true;
     }
 
@@ -152,14 +142,15 @@ public class PasswordService {
       return;
     }
 
-    var token = generateAndSaveToken(appUser.get(), TokenType.PASSWORD_RESET, passwordResetExpiry);
+    var token =
+        generateAndSaveToken(appUser.get(), TokenType.PASSWORD_RESET, passwordResetExpiry());
 
     if (token.isEmpty()) {
       log.info("Password Reset Token already exists for {}", email);
       return;
     }
 
-    var resetUrl = clientUrl + "/password/reset?token=" + token.get();
+    var resetUrl = appConfigurationService.getClientUrl() + "/password/reset?token=" + token.get();
 
     // ToDo: kafka event for password_reset
   }
@@ -241,5 +232,9 @@ public class PasswordService {
     }
 
     throw new IllegalStateException("Contact format not applicable");
+  }
+
+  private int passwordResetExpiry() {
+    return appConfigurationService.getRequired(AppConfig.PASSWORD_RESET_EXPIRY, Integer.class);
   }
 }

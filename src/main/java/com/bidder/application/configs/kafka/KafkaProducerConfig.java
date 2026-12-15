@@ -2,7 +2,8 @@
 bidder.app */
 package com.bidder.application.configs.kafka;
 
-import com.bidder.application.configs.FeatureFlags;
+import com.bidder.application.configs.admin.FeatureFlag;
+import com.bidder.application.services.admin.AppConfigurationService;
 import java.util.HashMap;
 import java.util.concurrent.CompletableFuture;
 import lombok.AllArgsConstructor;
@@ -27,7 +28,7 @@ import org.springframework.kafka.support.serializer.JacksonJsonSerializer;
 @AllArgsConstructor
 public class KafkaProducerConfig {
 
-  private final FeatureFlags featureFlags;
+  private final AppConfigurationService appConfigurationService;
 
   @Bean
   public ProducerFactory<String, Object> producerFactory(
@@ -47,10 +48,14 @@ public class KafkaProducerConfig {
     return new KafkaTemplate<>(producerFactory) {
       @Override
       public CompletableFuture<SendResult<String, Object>> send(String topic, Object data) {
-        if (!featureFlags.sendNotifications()) {
+        var sendNotificationsFlag =
+            appConfigurationService.isFeatureFlagEnabled(FeatureFlag.SEND_NOTIFICATIONS.getValue());
+
+        if (!sendNotificationsFlag) {
           log.info("send-notifications feature flag is off, skipping message to topic {}", topic);
           return CompletableFuture.completedFuture(null);
         }
+
         return super.send(topic, data);
       }
     };
