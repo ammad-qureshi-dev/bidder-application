@@ -83,6 +83,11 @@ logging:
     root: INFO
     com.bidder.application: INFO
 
+# ---------- security + notification proxy ----------
+routes:
+  # notification-service is not part of the monolith
+  notification: ${NOTIFICATION_SERVICE_URL}
+
 whitelist-endpoints:
   - /identity-and-auth/api/v1/auth/login
   - /identity-and-auth/api/v1/auth/register
