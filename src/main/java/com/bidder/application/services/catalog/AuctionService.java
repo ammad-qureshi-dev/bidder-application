@@ -233,7 +233,7 @@ public class AuctionService {
           new NotifyRequest(
               bid.bidderId(),
               TemplateName.BID_REQUEST_ACCEPTED,
-              null,
+              appUserService.getPreferredContactType(bid.bidderId()),
               Map.of(
                   "fullName",
                   fullNames.getOrDefault(bid.bidderId(), ""),
@@ -278,7 +278,12 @@ public class AuctionService {
 
     templateData.put("fullName", appUserService.getFullName(auction.getOwnerId()));
 
-    var notifyRequest = new NotifyRequest(auction.getOwnerId(), templateName, null, templateData);
+    var notifyRequest =
+        new NotifyRequest(
+            auction.getOwnerId(),
+            templateName,
+            appUserService.getPreferredContactType(auction.getOwnerId()),
+            templateData);
 
     kafkaTemplate.send(EventTopics.NOTIFICATION.getTopic(), notifyRequest);
   }

@@ -55,7 +55,7 @@ public class BidService {
           new NotifyRequest(
               bidderId,
               TemplateName.BID_REQUEST_SENT,
-              null,
+              appUserService.getPreferredContactType(bidderId),
               Map.of(
                   "fullName",
                   appUserService.getFullName(bidderId),
@@ -87,7 +87,7 @@ public class BidService {
           new NotifyRequest(
               bidderId,
               TemplateName.BID_REQUEST_SENT,
-              null,
+              appUserService.getPreferredContactType(bidderId),
               Map.of("fullName", appUserService.getFullName(bidderId))));
     }
 
@@ -194,7 +194,7 @@ public class BidService {
         new NotifyRequest(
             bid.getBidderId(),
             TemplateName.BID_REQUEST_ACCEPTED,
-            null,
+            appUserService.getPreferredContactType(bid.getBidderId()),
             Map.of(
                 "fullName",
                 appUserService.getFullName(bid.getBidderId()),
@@ -273,7 +273,7 @@ public class BidService {
         new NotifyRequest(
             bid.getBidderId(),
             TemplateName.BID_REQUEST_REJECTED,
-            null,
+            appUserService.getPreferredContactType(bid.getBidderId()),
             Map.of(
                 "fullName",
                 appUserService.getFullName(bid.getBidderId()),
@@ -311,7 +311,7 @@ public class BidService {
           new NotifyRequest(
               bid.getBidderId(),
               TemplateName.LEADING_BID,
-              null,
+              appUserService.getPreferredContactType(bid.getBidderId()),
               Map.of(
                   "fullName",
                   appUserService.getFullName(bid.getBidderId()),
@@ -349,7 +349,7 @@ public class BidService {
         new NotifyRequest(
             bid.getBidderId(),
             TemplateName.EXPIRED_BID,
-            null,
+            appUserService.getPreferredContactType(bid.getBidderId()),
             Map.of(
                 "fullName",
                 appUserService.getFullName(bid.getBidderId()),

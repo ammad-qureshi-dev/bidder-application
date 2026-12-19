@@ -6,6 +6,7 @@ import com.bidder.application.configs.kafka.EventTopics;
 import com.bidder.application.models.entities.auth.AppUser;
 import com.bidder.application.models.enums.auth.AccountReminderStatus;
 import com.bidder.application.repositories.auth.AppUserRepository;
+import com.bidder.application.services.auth.AppUserService;
 import com.bidder.application.services.auth.AuthService;
 import java.util.ArrayList;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +23,7 @@ public class ScheduledJobs {
 
   private final AppUserRepository appUserRepository;
   private final AuthService authService;
+  private final AppUserService appUserService;
   private final KafkaTemplate<String, Object> kafkaTemplate;
 
   private static final String EVERY_15_MINUTES = "0 */15 * * * *";
@@ -87,7 +89,8 @@ public class ScheduledJobs {
           try {
             kafkaTemplate.send(
                 EventTopics.NOTIFICATION.getTopic(),
-                new NotifyRequest(e.getId(), null, null, null));
+                new NotifyRequest(
+                    e.getId(), null, appUserService.getPreferredContactType(e), null));
             appUserRepository.delete(e);
           } catch (Exception ex) {
             log.error(

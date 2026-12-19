@@ -127,7 +127,9 @@ public class AuthService {
       return;
     }
 
-    if (appUser.getPreferredContactMethod() == null
+    var preferredContact = appUser.getPreferredContactMethod();
+
+    if (preferredContact == null
         && (appUser.getEmail() == null && appUser.getPhoneNumber() == null)) {
       throw new IllegalStateException(
           "Please set up an email or phone number to receive important and timely notifications");
@@ -153,7 +155,7 @@ public class AuthService {
         new NotifyRequest(
             appUser.getId(),
             TemplateName.ACCOUNT_VERIFICATION,
-            null,
+            appUserService.getPreferredContactType(appUser),
             Map.of("fullName", appUser.getFullName(), "verificationUrl", verificationUrl)));
   }
 

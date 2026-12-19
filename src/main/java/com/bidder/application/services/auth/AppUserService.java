@@ -52,6 +52,7 @@ public class AppUserService {
     return appUserRepository.findByPhoneNumber(phoneNumber).orElseThrow();
   }
 
+  // ToDo: remove map return type and use PreferredContactType
   public Map<ContactType, String> getPreferredContactType(AppUser appUser) {
     if (appUser == null) {
       throw new RuntimeException("AppUser is null, cannot access preferred contact type");
@@ -69,6 +70,18 @@ public class AppUserService {
     }
 
     return Map.of(type, appUser.getPhoneNumber());
+  }
+
+  // ToDo: remove map return type and use PreferredContactType
+
+  public Map<ContactType, String> getPreferredContactType(UUID appUserId) {
+    if (appUserId == null) {
+      throw new IllegalStateException("appUserId is null");
+    }
+
+    var appUser = getAppUserById(appUserId);
+
+    return getPreferredContactType(appUser);
   }
 
   public void updatePreferredContactMethod(PreferredContactMethodRequest request, UUID appUserId) {
