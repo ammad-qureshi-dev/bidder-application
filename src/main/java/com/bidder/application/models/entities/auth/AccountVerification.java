@@ -16,7 +16,7 @@ import lombok.NoArgsConstructor;
 public class AccountVerification {
   private Instant lastRemindedOn;
   private Instant expirationDate;
-  private boolean isVerified;
+  private boolean verified;
 
   @Enumerated(EnumType.STRING)
   private AccountReminderStatus status;

@@ -57,7 +57,7 @@ public class AuthService {
     var now = Instant.now();
     user.setVerificationData(
         AccountVerification.builder()
-            .isVerified(false)
+            .verified(false)
             .lastRemindedOn(now)
             .expirationDate(now.plusSeconds(ACCOUNT_VERIFICATION_EXPIRATION_LENGTH_SECONDS))
             .status(null)
