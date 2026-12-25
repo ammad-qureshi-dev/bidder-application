@@ -260,6 +260,7 @@ public class BidService {
 
   @Transactional
   public void processExpiredBid(final Bid bid) {
+    final var wasLeading = BidStatus.ACTIVE.equals(bid.getStatus());
     bid.setStatus(BidStatus.EXPIRED);
 
     var item = itemService.findItem(bid.getItemId());
@@ -290,7 +291,10 @@ public class BidService {
                 "auctionUrl",
                 generateAuctionHomeUrl())));
 
-    promoteBid(bid, item.get().title());
+    // an expired bid that was already outbid doesn't change who is leading
+    if (wasLeading) {
+      promoteBid(bid, item.get().title());
+    }
   }
 
   // a bid that failed validation is still saved, as REJECTED, so having an id isn't enough

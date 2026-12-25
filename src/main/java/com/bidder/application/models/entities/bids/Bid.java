@@ -50,6 +50,6 @@ public class Bid extends BaseEntity {
 
   @Builder.Default private Instant placedAt = Instant.now();
 
-  // Defaults to auction end time
+  // Null means the bid never expires
   private Instant expiresAt;
 }
