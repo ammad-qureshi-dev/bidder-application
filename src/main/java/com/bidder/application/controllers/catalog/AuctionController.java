@@ -44,15 +44,12 @@ public class AuctionController {
         .body(ApiResponse.<UUID>builder().data(auctionId).build());
   }
 
-  // ToDo: [SECURITY CONCERN] -- no ownership/authorization check: this endpoint
-  // does not verify that the caller
-  // is the auction's owner before applying the update. Combined with no
-  // authentication, any user can edit any
-  // other user's auction (IDOR).
   @PutMapping("/{auctionId}")
   public ResponseEntity<ApiResponse<UUID>> updateAuction(
-      @PathVariable UUID auctionId, @RequestBody AuctionRequest request) {
-    var response = auctionService.updateAuction(auctionId, request);
+      @PathVariable UUID auctionId,
+      @RequestBody AuctionRequest request,
+      @AuthenticationPrincipal(expression = "id") UUID appUserId) {
+    var response = auctionService.updateAuction(auctionId, request, appUserId);
     return ResponseEntity.status(HttpStatus.OK)
         .body(ApiResponse.<UUID>builder().data(response).build());
   }

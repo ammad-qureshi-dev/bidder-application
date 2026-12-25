@@ -12,4 +12,6 @@ public record ItemResponse(
     UUID highestBidId,
     BigDecimal highestBidAmount,
     boolean acceptingBids,
-    long viewCount) {}
+    long viewCount,
+    BigDecimal incrementAmount,
+    int maxBidIncrements) {}

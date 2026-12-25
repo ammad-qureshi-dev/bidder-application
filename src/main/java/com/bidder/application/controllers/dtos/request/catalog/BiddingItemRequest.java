@@ -10,4 +10,6 @@ public record BiddingItemRequest(
     @NotNull @Length(max = 128) String title,
     @Length(max = 512) String description,
     @DecimalMin("0.0") BigDecimal minimumPrice,
-    UUID id) {}
+    UUID id,
+    @NotNull Integer maxBidIncrements,
+    @NotNull BigDecimal incrementAmount) {}

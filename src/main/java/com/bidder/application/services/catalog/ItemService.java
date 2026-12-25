@@ -4,10 +4,12 @@ package com.bidder.application.services.catalog;
 
 import com.bidder.application.controllers.dtos.request.catalog.AcceptingBidsRequest;
 import com.bidder.application.controllers.dtos.request.catalog.UpdatedBidRequest;
+import com.bidder.application.controllers.dtos.response.NextBidRange;
 import com.bidder.application.controllers.dtos.response.catalog.ItemResponse;
 import com.bidder.application.mappers.catalog.ItemMapper;
 import com.bidder.application.models.entities.catalog.Auction;
 import com.bidder.application.models.entities.catalog.Item;
+import com.bidder.application.models.entities.catalog.ItemMetadata;
 import com.bidder.application.models.enums.catalog.AuctionStatus;
 import com.bidder.application.repositories.catalog.AuctionRepository;
 import com.bidder.application.repositories.catalog.ItemRepository;
@@ -69,6 +71,10 @@ public class ItemService {
     return item.isAcceptingBids();
   }
 
+  /**
+   * Validates a new bid and makes it the item's highest. Returns the outbid bid's id. Not exposed
+   * over HTTP: bids must go through bidding so there's always a real bid behind the amount.
+   */
   public UUID updateHighestBidForItem(UUID itemId, UpdatedBidRequest request) {
     var item = getItemById(itemId);
 
@@ -77,13 +83,6 @@ public class ItemService {
     }
 
     var oldBidId = item.getHighestBidId();
-
-    // bidId is null when there is absolutely no highest bid remaining
-    if (request.bidId() == null) {
-      setHighestBidData(item, null, BigDecimal.ZERO);
-      itemRepository.save(item);
-      return oldBidId;
-    }
 
     validateBidRequest(request, item);
     validateAuctionRequest(item.getAuction(), request);
@@ -94,6 +93,42 @@ public class ItemService {
     itemRepository.save(item);
 
     return oldBidId;
+  }
+
+  /**
+   * The inclusive range the next bid must fall within: n allowed increments, where n is the item's
+   * maxBidIncrements. With a highest bid that's highest + inc .. highest + n*inc; for the first bid
+   * it starts at the reserve (or one increment if there's none, or it's zero): floor .. floor +
+   * (n-1)*inc.
+   */
+  public NextBidRange getNextBidRange(UUID itemId) {
+    return nextBidRangeOf(getItemById(itemId));
+  }
+
+  private static NextBidRange nextBidRangeOf(Item item) {
+    var inc = ItemMetadata.incrementAmountOf(item.getItemMetadata());
+    var steps = ItemMetadata.maxBidIncrementsOf(item.getItemMetadata());
+
+    if (item.getHighestBidId() != null && item.getHighestBidAmount() != null) {
+      var highest = item.getHighestBidAmount();
+      return new NextBidRange(
+          highest.add(inc), highest.add(inc.multiply(BigDecimal.valueOf(steps))), inc);
+    }
+
+    var reserve = item.getMinimumPrice();
+    var floor = reserve != null && reserve.signum() > 0 ? reserve : inc;
+    return new NextBidRange(floor, floor.add(inc.multiply(BigDecimal.valueOf(steps - 1L))), inc);
+  }
+
+  /**
+   * Sets the item's highest bid without the "must be higher than the current bid" checks. For
+   * bidding to call when a lower bid takes the lead after the leading bid is rejected or expires. A
+   * null bidId clears it.
+   */
+  public void syncHighestBid(UUID itemId, UUID bidId, BigDecimal amount) {
+    var item = getItemById(itemId);
+    setHighestBidData(item, bidId, bidId == null ? BigDecimal.ZERO : amount);
+    itemRepository.save(item);
   }
 
   private static void validateAuctionRequest(Auction auction, UpdatedBidRequest request) {
@@ -114,13 +149,41 @@ public class ItemService {
   }
 
   private static void validateBidRequest(UpdatedBidRequest request, Item item) {
-    if (!isHighestBid(request, item)) {
+    if (request.amount() == null) {
+      throw new IllegalStateException("Bid amount is required");
+    } else if (!isHighestBid(request, item)) {
       throw new IllegalStateException("Bid amount must be higher than the current highest bid");
     } else if (!isAboveMinimumPrice(request, item)) {
       throw new IllegalStateException(
           "Bid amount must be higher than the minimum price on the item");
     } else if (!request.itemId().equals(item.getId())) {
       throw new IllegalStateException("Bid request item does not match item");
+    }
+
+    validateBidInRange(request.amount(), nextBidRangeOf(item));
+  }
+
+  // Stops huge bids placed by accident or to price other bidders out
+  private static void validateBidInRange(BigDecimal amount, NextBidRange range) {
+    var min = range.nextBidMin();
+    var max = range.nextBidMax();
+
+    if (amount.compareTo(min) < 0 || amount.compareTo(max) > 0) {
+      throw new IllegalStateException(
+          min.compareTo(max) == 0
+              ? "Bid amount must be exactly $" + min.toPlainString()
+              : "Bid amount must be between $"
+                  + min.toPlainString()
+                  + " and $"
+                  + max.toPlainString());
+    }
+
+    if (amount.subtract(min).remainder(range.incrementAmount()).signum() != 0) {
+      throw new IllegalStateException(
+          "Bid amount must go up from $"
+              + min.toPlainString()
+              + " in steps of $"
+              + range.incrementAmount().toPlainString());
     }
   }
 
@@ -134,7 +197,7 @@ public class ItemService {
 
   private static boolean isAboveMinimumPrice(UpdatedBidRequest request, Item item) {
     if (item.getMinimumPrice() == null) {
-      return request.amount() != null;
+      return true;
     }
 
     return request.amount().compareTo(item.getMinimumPrice()) > -1;
