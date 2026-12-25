@@ -13,13 +13,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.bidder.application.models.entities.auth.AppUser;
+import com.bidder.application.models.entities.bids.Bid;
+import com.bidder.application.models.enums.bids.BidStatus;
 import com.bidder.application.repositories.auth.AppUserRepository;
+import com.bidder.application.repositories.bids.BidRepository;
 import com.bidder.application.repositories.catalog.ItemRepository;
 import com.bidder.application.services.auth.JwtService;
+import com.bidder.application.services.bids.BidService;
 import com.jayway.jsonpath.JsonPath;
 import com.sun.net.httpserver.HttpServer;
 import jakarta.servlet.http.Cookie;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -58,6 +63,10 @@ class MonolithIntegrationTests {
   @Autowired private ItemRepository itemRepository;
 
   @Autowired private AppUserRepository appUserRepository;
+
+  @Autowired private BidRepository bidRepository;
+
+  @Autowired private BidService bidService;
 
   @MockitoBean private KafkaTemplate<String, Object> kafkaTemplate;
 
@@ -330,6 +339,111 @@ class MonolithIntegrationTests {
 				"""
                 .formatted(
                     start, start.plus(1, ChronoUnit.DAYS), itemId, increment, maxIncrements));
+  }
+
+  @Test
+  void rejectingTheLeadingBidPromotesTheNextBidWithoutAnExpiry() throws Exception {
+    var ownerId = saveUser("Olive Owner");
+    var ids = createAuctionWithItem(ownerId); // reserve 5, default increments
+    var firstBid = placeBid(ids, saveUser("Ann First"), 5);
+    var leadingBid = placeBid(ids, saveUser("Ben Second"), 15);
+    assertThat(bidRepository.findById(firstBid).orElseThrow().getExpiresAt()).isNull();
+
+    mockMvc
+        .perform(
+            post("/bidding/api/v1/bid/reject/" + leadingBid)
+                .cookie(tokenFor(ownerId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"rejectReason\": \"No funds\", \"itemName\": \"Chair\"}"))
+        .andExpect(status().isOk());
+
+    assertStatus(leadingBid, BidStatus.REJECTED);
+    assertStatus(firstBid, BidStatus.ACTIVE);
+    assertHighestBid(ids[1], firstBid);
+  }
+
+  @Test
+  void expiredLeadingBidIsReplacedByTheNextBid() throws Exception {
+    var ids = createAuctionWithItem(saveUser("Olive Owner"));
+    var next = saveBid(ids, 5, BidStatus.OUTBID, null);
+    var leading = saveBid(ids, 15, BidStatus.ACTIVE, Instant.now().minusSeconds(60));
+    setHighestBid(ids[1], leading, 15);
+
+    bidService.processExpiredBids();
+
+    assertStatus(leading, BidStatus.EXPIRED);
+    assertStatus(next, BidStatus.ACTIVE);
+    assertHighestBid(ids[1], next);
+  }
+
+  @Test
+  void expiryJobDoesNotUndoAWin() throws Exception {
+    var ids = createAuctionWithItem(saveUser("Olive Owner"));
+    var past = Instant.now().minusSeconds(60);
+    var neverExpires = saveBid(ids, 5, BidStatus.OUTBID, null);
+    var expiredLoser = saveBid(ids, 15, BidStatus.OUTBID, past);
+    var rejected = saveBid(ids, 25, BidStatus.REJECTED, past);
+    var winner = saveBid(ids, 35, BidStatus.WINNER, past);
+    setHighestBid(ids[1], winner, 35);
+
+    bidService.processExpiredBids();
+
+    assertStatus(winner, BidStatus.WINNER);
+    assertStatus(rejected, BidStatus.REJECTED);
+    assertStatus(expiredLoser, BidStatus.EXPIRED);
+    // an expired bid that wasn't leading must not promote anyone
+    assertStatus(neverExpires, BidStatus.OUTBID);
+    assertHighestBid(ids[1], winner);
+  }
+
+  private UUID placeBid(String[] ids, UUID bidderId, int amount) throws Exception {
+    var created =
+        mockMvc
+            .perform(
+                post("/bidding/api/v1/bid")
+                    .cookie(tokenFor(bidderId))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        """
+				{"auctionId": "%s", "itemId": "%s", "amount": %d, "itemName": "Chair"}
+				"""
+                            .formatted(ids[0], ids[1], amount)))
+            .andExpect(status().isCreated())
+            .andReturn();
+    var bidId =
+        UUID.fromString(JsonPath.read(created.getResponse().getContentAsString(), "$.data"));
+    assertStatus(bidId, BidStatus.ACTIVE);
+    return bidId;
+  }
+
+  private UUID saveBid(String[] ids, int amount, BidStatus status, Instant expiresAt) {
+    return bidRepository
+        .save(
+            Bid.builder()
+                .auctionId(UUID.fromString(ids[0]))
+                .itemId(UUID.fromString(ids[1]))
+                .bidderId(saveUser("Bea Bidder"))
+                .amount(BigDecimal.valueOf(amount))
+                .status(status)
+                .expiresAt(expiresAt)
+                .build())
+        .getId();
+  }
+
+  private void setHighestBid(String itemId, UUID bidId, int amount) {
+    var item = itemRepository.findById(UUID.fromString(itemId)).orElseThrow();
+    item.setHighestBidId(bidId);
+    item.setHighestBidAmount(BigDecimal.valueOf(amount));
+    itemRepository.save(item);
+  }
+
+  private void assertStatus(UUID bidId, BidStatus expected) {
+    assertThat(bidRepository.findById(bidId).orElseThrow().getStatus()).isEqualTo(expected);
+  }
+
+  private void assertHighestBid(String itemId, UUID bidId) {
+    assertThat(itemRepository.findById(UUID.fromString(itemId)).orElseThrow().getHighestBidId())
+        .isEqualTo(bidId);
   }
 
   @Test
