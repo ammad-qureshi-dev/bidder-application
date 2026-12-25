@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -12,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.bidder.application.models.entities.auth.AppUser;
+import com.bidder.application.repositories.auth.AppUserRepository;
 import com.bidder.application.repositories.catalog.ItemRepository;
 import com.bidder.application.services.auth.JwtService;
 import com.jayway.jsonpath.JsonPath;
@@ -23,6 +25,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import models.ContactType;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +39,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
  * Exercises the request path: JWT security + path prefixes, the notification proxy, and the bidding
@@ -52,6 +56,8 @@ class MonolithIntegrationTests {
   @Autowired private JwtService jwtService;
 
   @Autowired private ItemRepository itemRepository;
+
+  @Autowired private AppUserRepository appUserRepository;
 
   @MockitoBean private KafkaTemplate<String, Object> kafkaTemplate;
 
@@ -135,8 +141,9 @@ class MonolithIntegrationTests {
 
   @Test
   void placingBidUpdatesCatalogItemInProcess() throws Exception {
-    var ownerId = UUID.randomUUID();
-    var bidderId = UUID.randomUUID();
+    // real users: notifications look up their name and contact method
+    var ownerId = saveUser("Olive Owner");
+    var bidderId = saveUser("Ben Bidder");
     var start = Instant.now().truncatedTo(ChronoUnit.HOURS);
     var end = start.plus(1, ChronoUnit.DAYS);
 
@@ -173,9 +180,33 @@ class MonolithIntegrationTests {
     String itemId =
         JsonPath.read(viewAuction.getResponse().getContentAsString(), "$.data.items[0].id");
 
+    // a bid far above the allowed range is saved as rejected and doesn't take the lead
+    var hugeBidJson =
+        """
+				{"auctionId": "%s", "itemId": "%s", "amount": 1000000, "itemName": "Lamp"}
+				"""
+            .formatted(auctionId, itemId);
+    var createHugeBid =
+        mockMvc
+            .perform(
+                post("/bidding/api/v1/bid")
+                    .cookie(tokenFor(UUID.randomUUID()))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(hugeBidJson))
+            .andExpect(status().isCreated())
+            .andReturn();
+    String hugeBidId = JsonPath.read(createHugeBid.getResponse().getContentAsString(), "$.data");
+    mockMvc
+        .perform(get("/bidding/api/v1/bid/search").param("bidIds", hugeBidId))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data[0].status").value("REJECTED"));
+    // no "bid placed" notification for a rejected bid
+    verify(kafkaTemplate, never()).send(eq("notification"), any());
+
+    // the first bid must match the reserve, as the item uses the default of one increment per bid
     var bidJson =
         """
-				{"auctionId": "%s", "itemId": "%s", "amount": 25, "itemName": "Lamp"}
+				{"auctionId": "%s", "itemId": "%s", "amount": 10, "itemName": "Lamp"}
 				"""
             .formatted(auctionId, itemId);
 
@@ -195,7 +226,7 @@ class MonolithIntegrationTests {
         .perform(get("/catalog/api/v1/item/view/" + itemId))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.highestBidId").value(bidId))
-        .andExpect(jsonPath("$.data.highestBidAmount").value(25));
+        .andExpect(jsonPath("$.data.highestBidAmount").value(10));
 
     var bids =
         mockMvc
@@ -236,6 +267,69 @@ class MonolithIntegrationTests {
     String closedBidStatus =
         JsonPath.read(closedBids.getResponse().getContentAsString(), "$.data[0].status");
     assertThat(closedBidStatus).isEqualTo("WINNER");
+  }
+
+  @Test
+  void onlyTheOwnerCanEditBidIncrements() throws Exception {
+    var ownerId = UUID.randomUUID();
+    var ids = createAuctionWithItem(ownerId); // reserve 5, default increments
+    var auctionUrl = "/catalog/api/v1/auction/" + ids[0];
+    var rangeUrl = "/catalog/api/v1/item/" + ids[1] + "/next-bid-range";
+    var rangeRequest = get(rangeUrl).cookie(tokenFor(ownerId));
+    mockMvc.perform(get("/catalog/api/v1/item/view/" + ids[1])).andExpect(status().isOk());
+
+    mockMvc
+        .perform(updateIncrements(auctionUrl, ids[1], UUID.randomUUID(), "20", 1000))
+        .andExpect(status().isBadRequest());
+    mockMvc
+        .perform(updateIncrements(auctionUrl, ids[1], ownerId, "0", 3))
+        .andExpect(status().isBadRequest());
+    mockMvc
+        .perform(updateIncrements(auctionUrl, ids[1], ownerId, "20", 0))
+        .andExpect(status().isBadRequest());
+    mockMvc.perform(rangeRequest).andExpect(jsonPath("$.data.nextBidMax").value(5));
+
+    mockMvc
+        .perform(updateIncrements(auctionUrl, ids[1], ownerId, "20", 3))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(rangeRequest)
+        .andExpect(jsonPath("$.data.nextBidMin").value(5))
+        .andExpect(jsonPath("$.data.nextBidMax").value(45))
+        .andExpect(jsonPath("$.data.incrementAmount").value(20));
+    mockMvc
+        .perform(get(auctionUrl + "/details"))
+        .andExpect(jsonPath("$.data.items.length()").value(1))
+        .andExpect(jsonPath("$.data.items[0].incrementAmount").value(20))
+        .andExpect(jsonPath("$.data.items[0].maxBidIncrements").value(3))
+        .andExpect(jsonPath("$.data.items[0].viewCount").value(1)); // kept
+
+    // omitted values are left as they are
+    mockMvc
+        .perform(updateIncrements(auctionUrl, ids[1], ownerId, null, null))
+        .andExpect(status().isOk());
+    mockMvc.perform(rangeRequest).andExpect(jsonPath("$.data.nextBidMax").value(45));
+  }
+
+  private MockHttpServletRequestBuilder updateIncrements(
+      String auctionUrl, String itemId, UUID callerId, String increment, Integer maxIncrements) {
+    var start = Instant.now().truncatedTo(ChronoUnit.HOURS);
+    return put(auctionUrl)
+        .cookie(tokenFor(callerId))
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(
+            """
+				{
+				  "title": "View count auction",
+				  "startTime": "%s",
+				  "endTime": "%s",
+				  "biddingItems": [{"id": "%s", "title": "Chair", "incrementAmount": %s, "maxBidIncrements": %s}],
+				  "pickupLocation": {"unit": 1, "street": "1 Main St", "city": "Toronto", "postalCode": "M1M1M1",
+				                     "state": "ON", "country": "CA"}
+				}
+				"""
+                .formatted(
+                    start, start.plus(1, ChronoUnit.DAYS), itemId, increment, maxIncrements));
   }
 
   @Test
@@ -367,6 +461,18 @@ class MonolithIntegrationTests {
     } catch (IOException e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  private UUID saveUser(String fullName) {
+    return appUserRepository
+        .save(
+            AppUser.builder()
+                .fullName(fullName)
+                .password("unused")
+                .email(UUID.randomUUID() + "@test.bidder.app")
+                .preferredContactMethod(ContactType.EMAIL)
+                .build())
+        .getId();
   }
 
   private Cookie tokenFor(UUID appUserId) {

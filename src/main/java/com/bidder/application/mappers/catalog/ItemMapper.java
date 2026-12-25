@@ -6,6 +6,8 @@ import com.bidder.application.controllers.dtos.request.catalog.BiddingItemReques
 import com.bidder.application.controllers.dtos.response.catalog.ItemResponse;
 import com.bidder.application.controllers.dtos.response.catalog.ItemSummaryResponse;
 import com.bidder.application.models.entities.catalog.Item;
+import com.bidder.application.models.entities.catalog.ItemMetadata;
+import java.math.BigDecimal;
 
 public class ItemMapper {
 
@@ -14,6 +16,7 @@ public class ItemMapper {
         .title(request.title())
         .description(request.description())
         .minimumPrice(request.minimumPrice())
+        .itemMetadata(getMetaData(request.maxBidIncrements(), request.incrementAmount()))
         .build();
   }
 
@@ -32,7 +35,9 @@ public class ItemMapper {
         entity.getHighestBidId(),
         entity.getHighestBidAmount(),
         entity.isAcceptingBids(),
-        entity.getItemMetadata() != null ? entity.getItemMetadata().getViewCount() : 0);
+        entity.getItemMetadata() != null ? entity.getItemMetadata().getViewCount() : 0,
+        ItemMetadata.incrementAmountOf(entity.getItemMetadata()),
+        ItemMetadata.maxBidIncrementsOf(entity.getItemMetadata()));
   }
 
   public static ItemSummaryResponse entityToSummary(Item i) {
@@ -48,5 +53,14 @@ public class ItemMapper {
         i.getDescription(),
         i.getMinimumPrice(),
         sold);
+  }
+
+  private static ItemMetadata getMetaData(Integer maxBidIncrements, BigDecimal incrementAmount) {
+    return ItemMetadata.builder()
+        .incrementAmount(
+            incrementAmount == null ? ItemMetadata.DEFAULT_INCREMENT_AMOUNT : incrementAmount)
+        .maxBidIncrements(
+            maxBidIncrements == null ? ItemMetadata.DEFAULT_MAX_BID_INCREMENTS : maxBidIncrements)
+        .build();
   }
 }

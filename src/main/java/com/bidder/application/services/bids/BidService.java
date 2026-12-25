@@ -47,9 +47,9 @@ public class BidService {
 
   @Transactional
   public UUID createBid(BidRequest request, UUID bidderId) throws IllegalAccessException {
-    var bidId = createNewBid(request, bidderId);
+    var bidId = createBidHelper(request, bidderId);
 
-    if (bidId != null) {
+    if (isActiveBid(bidId)) {
       kafkaTemplate.send(
           EventTopics.NOTIFICATION.getTopic(),
           new NotifyRequest(
@@ -79,9 +79,9 @@ public class BidService {
       throw new IllegalStateException("The original bidder can only place this bid");
     }
 
-    var newBidId = createNewBid(request, bidderId);
+    var newBidId = createBidHelper(request, bidderId);
 
-    if (newBidId != null) {
+    if (isActiveBid(newBidId)) {
       kafkaTemplate.send(
           EventTopics.NOTIFICATION.getTopic(),
           new NotifyRequest(
@@ -94,46 +94,13 @@ public class BidService {
     return newBidId;
   }
 
-  private Optional<UUID> updateHighestBid(UpdatedBidRequest request, Bid bid) {
-    Optional<UUID> previousHighestBidId = Optional.empty();
-
-    try {
-      var previousBid = itemService.updateHighestBidForItem(request.itemId(), request);
-
-      // catalog returns null both for the first bid on an item (no previous highest
-      // bid) and when the item isn't accepting bids, so confirm which one it was
-      if (previousBid != null || isHighestBidForItem(bid)) {
-        previousHighestBidId = Optional.ofNullable(previousBid);
-        bid.setStatus(BidStatus.ACTIVE);
-      } else {
-        bid.setStatus(BidStatus.REJECTED);
-        bid.setStatusDescription("Item not accepting bids");
-      }
-
-    } catch (Exception e) {
-      log.error("Error on updateHighestBid -- request: {}", request, e);
-      bid.setStatus(BidStatus.REJECTED);
-      bid.setStatusDescription(e.getMessage());
-    } finally {
-      bidRepository.save(bid);
-    }
-
-    return previousHighestBidId;
-  }
-
-  private boolean isHighestBidForItem(Bid bid) {
-    return itemService
-        .findItem(bid.getItemId())
-        .map(item -> bid.getId().equals(item.highestBidId()))
-        .orElse(false);
-  }
-
   public Bid getBidById(UUID id) {
     return bidRepository
         .findById(id)
         .orElseThrow(() -> new IllegalStateException("Bid cannot be found"));
   }
 
+  @Transactional
   public void rejectBid(UUID bidId, UUID ownerId, BidRejectRequest request)
       throws IllegalAccessException {
     final var bid = getBidById(bidId);
@@ -141,6 +108,7 @@ public class BidService {
     rejectBidHelper(bid, request);
   }
 
+  @Transactional
   public void rejectBid(UUID bidId, BidRejectRequest request) {
     final var bid = getBidById(bidId);
     rejectBidHelper(bid, request);
@@ -258,72 +226,36 @@ public class BidService {
     return bidRepository.findTopTenBids(itemId).stream().map(BidMapper::entityToSummary).toList();
   }
 
-  private static boolean isOriginalBidder(Bid bid, UUID bidderId) {
-    return bid.getBidderId().equals(bidderId);
-  }
-
-  @Transactional
-  private void rejectBidHelper(Bid bid, BidRejectRequest request) {
-    bid.setStatus(BidStatus.REJECTED);
-    bid.setStatusDescription(request.rejectReason());
-    bidRepository.save(bid);
-
-    kafkaTemplate.send(
-        EventTopics.NOTIFICATION.getTopic(),
-        new NotifyRequest(
-            bid.getBidderId(),
-            TemplateName.BID_REQUEST_REJECTED,
-            appUserService.getPreferredContactType(bid.getBidderId()),
-            Map.of(
-                "fullName",
-                appUserService.getFullName(bid.getBidderId()),
-                "itemName",
-                request.itemName(),
-                "bidAmount",
-                bid.getAmount(),
-                "appUrl",
-                generateAuctionHomeUrl())));
-
-    promoteBid(bid, request.itemName());
-  }
-
-  private void promoteBid(Bid bid, String title) {
-    // If the bid that got rejected was the active bid, promote the next highest
-    var nextBid = findNextHighestUnexpiredBidForItem(bid.getItemId());
-
-    if (nextBid.isEmpty()) {
-      itemService.updateHighestBidForItem(
-          bid.getItemId(),
-          new UpdatedBidRequest(bid.getAuctionId(), bid.getItemId(), null, null, null));
+  public void internalBulkUpdateBidsStatuses(List<UUID> bidIds, BidStatus status) {
+    if (bidIds == null || bidIds.isEmpty()) {
+      log.info("No bids were provided to bulk update status");
       return;
-    } else {
-      itemService.updateHighestBidForItem(
-          bid.getItemId(),
-          new UpdatedBidRequest(
-              bid.getAuctionId(),
-              bid.getItemId(),
-              bid.getBidderId(),
-              bid.getId(),
-              nextBid.get().getAmount()));
-
-      kafkaTemplate.send(
-          EventTopics.NOTIFICATION.getTopic(),
-          new NotifyRequest(
-              bid.getBidderId(),
-              TemplateName.LEADING_BID,
-              appUserService.getPreferredContactType(bid.getBidderId()),
-              Map.of(
-                  "fullName",
-                  appUserService.getFullName(bid.getBidderId()),
-                  "title",
-                  title,
-                  "auctionUrl",
-                  generateAuctionHomeUrl())));
     }
 
-    var nextHighestBid = nextBid.get();
-    nextHighestBid.setStatus(BidStatus.ACTIVE);
-    bidRepository.save(nextHighestBid);
+    var bids = bidRepository.findAllById(bidIds);
+    bids.forEach(e -> e.setStatus(status));
+    bidRepository.saveAll(bids);
+  }
+
+  public int processExpiredBids() {
+    var expiredBids = bidRepository.findItemIdsWithExpiredBids();
+    if (expiredBids.isEmpty()) {
+      log.info("No items found with expired bids @ {}", Instant.now());
+      return 0;
+    }
+
+    // processExpiredBid is called on `this`, so its @Transactional doesn't apply; catch per bid
+    // so one failure doesn't stop the rest of the run
+    var processed = 0;
+    for (var bid : expiredBids) {
+      try {
+        processExpiredBid(bid);
+        processed++;
+      } catch (Exception e) {
+        log.error("processExpiredBids - failed to expire bid {}", bid.getId(), e);
+      }
+    }
+    return processed;
   }
 
   @Transactional
@@ -361,7 +293,73 @@ public class BidService {
     promoteBid(bid, item.get().title());
   }
 
-  private UUID createNewBid(BidRequest request, UUID bidderId) throws IllegalAccessException {
+  // a bid that failed validation is still saved, as REJECTED, so having an id isn't enough
+  private boolean isActiveBid(UUID bidId) {
+    return BidStatus.ACTIVE.equals(getBidById(bidId).getStatus());
+  }
+
+  private static boolean isOriginalBidder(Bid bid, UUID bidderId) {
+    return bid.getBidderId().equals(bidderId);
+  }
+
+  private void rejectBidHelper(Bid bid, BidRejectRequest request) {
+    bid.setStatus(BidStatus.REJECTED);
+    bid.setStatusDescription(request.rejectReason());
+    bidRepository.save(bid);
+
+    kafkaTemplate.send(
+        EventTopics.NOTIFICATION.getTopic(),
+        new NotifyRequest(
+            bid.getBidderId(),
+            TemplateName.BID_REQUEST_REJECTED,
+            appUserService.getPreferredContactType(bid.getBidderId()),
+            Map.of(
+                "fullName",
+                appUserService.getFullName(bid.getBidderId()),
+                "itemName",
+                request.itemName(),
+                "bidAmount",
+                bid.getAmount(),
+                "appUrl",
+                generateAuctionHomeUrl())));
+
+    promoteBid(bid, request.itemName());
+  }
+
+  private void promoteBid(Bid bid, String title) {
+    // If the bid that got rejected was the active bid, promote the next highest
+    var nextBid = findNextHighestUnexpiredBidForItem(bid.getItemId());
+
+    if (nextBid.isEmpty()) {
+      itemService.syncHighestBid(bid.getItemId(), null, null);
+      return;
+    }
+
+    // The promoted bid is lower than the one it replaces, so sync catalog without the
+    // "must be higher" checks that updateHighestBidForItem applies to new bids
+    var nextHighestBid = nextBid.get();
+    nextHighestBid.setStatus(BidStatus.ACTIVE);
+    bidRepository.save(nextHighestBid);
+    itemService.syncHighestBid(
+        nextHighestBid.getItemId(), nextHighestBid.getId(), nextHighestBid.getAmount());
+
+    var leaderId = nextHighestBid.getBidderId();
+    kafkaTemplate.send(
+        EventTopics.NOTIFICATION.getTopic(),
+        new NotifyRequest(
+            leaderId,
+            TemplateName.LEADING_BID,
+            appUserService.getPreferredContactType(leaderId),
+            Map.of(
+                "fullName",
+                appUserService.getFullName(leaderId),
+                "title",
+                title,
+                "auctionUrl",
+                generateAuctionHomeUrl())));
+  }
+
+  private UUID createBidHelper(BidRequest request, UUID bidderId) throws IllegalAccessException {
     ItemResponse item;
     var itemResponse = itemService.findItem(request.itemId());
     if (itemResponse.isEmpty()) {
@@ -416,25 +414,37 @@ public class BidService {
     return appConfigurationService.getClientUrl() + "/auctions";
   }
 
-  public void internalBulkUpdateBidsStatuses(List<UUID> bidIds, BidStatus status) {
-    if (bidIds == null || bidIds.isEmpty()) {
-      log.info("No bids were provided to bulk update status");
-      return;
+  private Optional<UUID> updateHighestBid(UpdatedBidRequest request, Bid bid) {
+    Optional<UUID> previousHighestBidId = Optional.empty();
+
+    try {
+      var previousBid = itemService.updateHighestBidForItem(request.itemId(), request);
+
+      // catalog returns null both for the first bid on an item (no previous highest
+      // bid) and when the item isn't accepting bids, so confirm which one it was
+      if (previousBid != null || isHighestBidForItem(bid)) {
+        previousHighestBidId = Optional.ofNullable(previousBid);
+        bid.setStatus(BidStatus.ACTIVE);
+      } else {
+        bid.setStatus(BidStatus.REJECTED);
+        bid.setStatusDescription("Item not accepting bids");
+      }
+
+    } catch (Exception e) {
+      log.error("Error on updateHighestBid -- request: {}", request, e);
+      bid.setStatus(BidStatus.REJECTED);
+      bid.setStatusDescription(e.getMessage());
+    } finally {
+      bidRepository.save(bid);
     }
 
-    var bids = bidRepository.findAllById(bidIds);
-    bids.forEach(e -> e.setStatus(status));
-    bidRepository.saveAll(bids);
+    return previousHighestBidId;
   }
 
-  public int processExpiredBids() {
-    var expiredBids = bidRepository.findItemIdsWithExpiredBids();
-    if (expiredBids.isEmpty()) {
-      log.info("No items found with expired bids @ {}", Instant.now());
-      return 0;
-    }
-
-    expiredBids.forEach(this::processExpiredBid);
-    return expiredBids.size();
+  private boolean isHighestBidForItem(Bid bid) {
+    return itemService
+        .findItem(bid.getItemId())
+        .map(item -> bid.getId().equals(item.highestBidId()))
+        .orElse(false);
   }
 }

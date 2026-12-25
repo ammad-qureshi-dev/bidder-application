@@ -6,7 +6,6 @@ import com.bidder.application.controllers.dtos.request.bids.BidRejectRequest;
 import com.bidder.application.controllers.dtos.request.bids.BidRequest;
 import com.bidder.application.controllers.dtos.response.bids.BidSummaryResponse;
 import com.bidder.application.controllers.message.ApiResponse;
-import com.bidder.application.models.enums.bids.BidStatus;
 import com.bidder.application.services.bids.BidService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -101,13 +100,5 @@ public class BidController {
     var bids = bidService.getTopTenBidsForItem(itemId);
     return ResponseEntity.status(HttpStatus.OK)
         .body(ApiResponse.<List<BidSummaryResponse>>builder().data(bids).build());
-  }
-
-  @PutMapping("/internal/bulk/update-bids-statuses/{status}")
-  public ResponseEntity<ApiResponse<Boolean>> internalBulkUpdateBidsStatuses(
-      @RequestParam List<UUID> bidIds, @PathVariable BidStatus status) {
-    bidService.internalBulkUpdateBidsStatuses(bidIds, status);
-    return ResponseEntity.status(HttpStatus.OK)
-        .body(ApiResponse.<Boolean>builder().data(true).build());
   }
 }

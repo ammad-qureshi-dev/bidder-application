@@ -6,6 +6,7 @@ import static com.bidder.application.utils.Constants.AUCTION_URL;
 
 import com.bidder.application.configs.kafka.EventTopics;
 import com.bidder.application.controllers.dtos.request.catalog.AuctionRequest;
+import com.bidder.application.controllers.dtos.request.catalog.BiddingItemRequest;
 import com.bidder.application.controllers.dtos.request.catalog.PickupLocationRequest;
 import com.bidder.application.controllers.dtos.response.bids.BidSummaryResponse;
 import com.bidder.application.controllers.dtos.response.catalog.AuctionResponse;
@@ -17,6 +18,7 @@ import com.bidder.application.mappers.catalog.ItemMapper;
 import com.bidder.application.mappers.catalog.PickupLocationMapper;
 import com.bidder.application.models.entities.catalog.Auction;
 import com.bidder.application.models.entities.catalog.Item;
+import com.bidder.application.models.entities.catalog.ItemMetadata;
 import com.bidder.application.models.enums.bids.BidStatus;
 import com.bidder.application.models.enums.catalog.AuctionStatus;
 import com.bidder.application.repositories.catalog.AuctionRepository;
@@ -67,15 +69,22 @@ public class AuctionService {
     return auction.getId();
   }
 
-  public UUID updateAuction(UUID auctionId, AuctionRequest request) {
+  @Transactional
+  public UUID updateAuction(UUID auctionId, AuctionRequest request, UUID appUserId) {
+    final var auction = auctionRepository.findById(auctionId).orElseThrow();
+    if (!auction.getOwnerId().equals(appUserId)) {
+      throw new IllegalStateException("Only the auction owner can edit this auction");
+    }
+
     validationAuctionRequest(request);
 
-    final var auction = auctionRepository.findById(auctionId).orElseThrow();
     auction.setTitle(request.title());
     auction.setStartTime(request.startTime());
     auction.setEndTime(request.endTime());
     auction.setCategories(request.categories());
     auction.setPickupLocation(PickupLocationMapper.requestToEntity(request.pickupLocation()));
+
+    updateBidIncrements(auction, request.biddingItems());
 
     final var newItems =
         request.biddingItems().stream().filter(e -> e.id() == null).toList().stream()
@@ -89,6 +98,45 @@ public class AuctionService {
     auctionRepository.save(auction);
 
     return auction.getId();
+  }
+
+  /**
+   * Applies changed bid increments to the auction's existing items; their other fields can't be
+   * edited. Unchanged items aren't touched, so their version isn't bumped under in-flight bids.
+   */
+  private static void updateBidIncrements(Auction auction, List<BiddingItemRequest> requests) {
+    var requestsById =
+        requests.stream()
+            .filter(r -> r.id() != null)
+            .collect(Collectors.toMap(BiddingItemRequest::id, r -> r, (a, b) -> b));
+
+    for (var item : auction.getItems()) {
+      var request = requestsById.get(item.getId());
+      if (request == null) {
+        continue;
+      }
+
+      var current = item.getItemMetadata();
+      var currentIncrement = ItemMetadata.incrementAmountOf(current);
+      var currentMax = ItemMetadata.maxBidIncrementsOf(current);
+      // a missing value means "leave as is"
+      var increment =
+          request.incrementAmount() != null ? request.incrementAmount() : currentIncrement;
+      var max = request.maxBidIncrements() != null ? request.maxBidIncrements() : currentMax;
+
+      if (increment.compareTo(currentIncrement) == 0 && max == currentMax) {
+        continue;
+      }
+
+      item.setItemMetadata(
+          ItemMetadata.builder()
+              .viewCount(current == null ? 0 : current.getViewCount())
+              .shareCount(current == null ? 0 : current.getShareCount())
+              .favoriteCount(current == null ? 0 : current.getFavoriteCount())
+              .incrementAmount(increment)
+              .maxBidIncrements(max)
+              .build());
+    }
   }
 
   public Auction getAuctionById(UUID id) {
@@ -299,6 +347,15 @@ public class AuctionService {
 
     if (!isValidPickupLocation(request.pickupLocation())) {
       throw new RuntimeException("Auction should have a pickup location with all fields provided");
+    }
+
+    for (var item : request.biddingItems()) {
+      if (item.incrementAmount() != null && item.incrementAmount().signum() <= 0) {
+        throw new IllegalStateException("Bid increment must be greater than 0");
+      }
+      if (item.maxBidIncrements() != null && item.maxBidIncrements() < 1) {
+        throw new IllegalStateException("Max increments per bid must be at least 1");
+      }
     }
   }
 
