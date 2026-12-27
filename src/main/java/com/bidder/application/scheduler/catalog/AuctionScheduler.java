@@ -32,14 +32,6 @@ public class AuctionScheduler {
       return;
     }
 
-    log.info("scheduler [processExpiringAuctions] -- closing auctions");
-    expiringAuctions.forEach(auction -> auction.setAuctionStatus(AuctionStatus.CLOSED));
-    auctionRepository.saveAll(expiringAuctions);
-    log.info(
-        "scheduler [processExpiringAuctions] -- set {} auctions to {}",
-        expiringAuctions.size(),
-        AuctionStatus.CLOSED);
-
     log.info(
         "scheduler [processExpiringAuctions] -- processing close auction for {} auctions",
         expiringAuctions.size());

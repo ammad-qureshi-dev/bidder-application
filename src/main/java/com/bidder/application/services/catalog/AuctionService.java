@@ -22,6 +22,7 @@ import com.bidder.application.models.entities.catalog.ItemMetadata;
 import com.bidder.application.models.enums.bids.BidStatus;
 import com.bidder.application.models.enums.catalog.AuctionStatus;
 import com.bidder.application.repositories.catalog.AuctionRepository;
+import com.bidder.application.repositories.catalog.ItemRepository;
 import com.bidder.application.services.admin.AppConfigurationService;
 import com.bidder.application.services.auth.AppUserService;
 import com.bidder.application.services.bids.BidService;
@@ -49,6 +50,7 @@ public class AuctionService {
   private final AuctionRepository auctionRepository;
   // lazy: BidService also depends on AuctionService
   @Lazy private final BidService bidService;
+  private final ItemRepository itemRepository;
   private final KafkaTemplate<String, Object> kafkaTemplate;
   private final AppUserService appUserService;
 
@@ -235,13 +237,11 @@ public class AuctionService {
     return items.stream().map(ItemMapper::entityToSummary).toList();
   }
 
-  /*
-   * test: > close auction > ammadq3 - auctioner owner > ammadq87 - highest bidder
-   * > ammadq87 should receive email for bid accepted > ammadq3 should receive
-   * email for auction closed
-   */
-
   public void processCloseAuction(Auction auction) {
+    // set auction to CLOSED
+    auction.setAuctionStatus(AuctionStatus.CLOSED);
+    auctionRepository.save(auction);
+
     // items with no bids have a null highestBidId
     var itemsWithBids =
         auction.getItems().stream().filter(i -> i.getHighestBidId() != null).toList();
@@ -254,27 +254,28 @@ public class AuctionService {
         bidService.getBids(itemsWithBids.stream().map(Item::getHighestBidId).toList()).getData();
 
     // id <-> bid
-    var bidsById =
+    var bidsByBidId =
         bids.stream().collect(Collectors.toMap(BidSummaryResponse::id, b -> b, (a, b) -> a));
 
     bidService.internalBulkUpdateBidsStatuses(
-        bidsById.keySet().stream().toList(), BidStatus.WINNER);
+        bidsByBidId.keySet().stream().toList(), BidStatus.WINNER);
 
     var fullNames =
         appUserService.getFullNames(
-            bidsById.values().stream()
+            bidsByBidId.values().stream()
                 .map(BidSummaryResponse::bidderId)
                 .collect(Collectors.toSet()));
 
+    // close items
+    closeItemsWithBids(bidsByBidId, itemsWithBids);
+
     // per bidder Id send message
     for (var item : itemsWithBids) {
-      var bid = bidsById.get(item.getHighestBidId());
+      var bid = bidsByBidId.get(item.getHighestBidId());
       if (bid == null) {
         log.warn("Bid {} for item {} not found", item.getHighestBidId(), item.getId());
         continue;
       }
-
-      var auctionUrl = generateAuctionUrl(item.getAuction().getId());
 
       kafkaTemplate.send(
           EventTopics.NOTIFICATION.getTopic(),
@@ -290,8 +291,35 @@ public class AuctionService {
                   "bidAmount",
                   bid.amount(),
                   AUCTION_URL,
-                  auctionUrl)));
+                  generateAuctionUrl(item.getAuction().getId()))));
     }
+  }
+
+  private void closeItemsWithBids(Map<UUID, BidSummaryResponse> bidsByBidId, List<Item> items) {
+    if (items == null || items.isEmpty()) {
+      log.info("no items provided; no items to close");
+      return;
+    }
+
+    for (var item : items) {
+      var bid = bidsByBidId.getOrDefault(item.getHighestBidId(), null);
+
+      if (bid == null) {
+        log.error("bid not found for item = {}", item.getId());
+        continue;
+      }
+
+      setClosingBidDataOnItem(item, bid);
+    }
+
+    itemRepository.saveAll(items);
+  }
+
+  private void setClosingBidDataOnItem(Item item, BidSummaryResponse bid) {
+    item.setAcceptingBids(false);
+    item.setHighestBidAmount(bid.amount());
+    item.setHighestBidId(bid.id());
+    item.setPriceSoldAt(bid.amount());
   }
 
   public void notifyAuctionStatusToOwner(Auction auction) {
