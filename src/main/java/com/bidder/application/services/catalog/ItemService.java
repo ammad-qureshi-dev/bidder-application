@@ -69,7 +69,7 @@ public class ItemService {
   public UUID updateHighestBidForItem(UUID itemId, UpdatedBidRequest request) {
     var item = getItemById(itemId);
 
-    if (ItemStatus.ACCEPTING_BIDS.equals(item.getItemStatus())) {
+    if (!ItemStatus.ACCEPTING_BIDS.equals(item.getItemStatus())) {
       return null;
     }
 
