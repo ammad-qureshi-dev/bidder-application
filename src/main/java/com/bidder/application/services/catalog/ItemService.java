@@ -2,7 +2,6 @@
 bidder.app */
 package com.bidder.application.services.catalog;
 
-import com.bidder.application.controllers.dtos.request.catalog.AcceptingBidsRequest;
 import com.bidder.application.controllers.dtos.request.catalog.UpdatedBidRequest;
 import com.bidder.application.controllers.dtos.response.NextBidRange;
 import com.bidder.application.controllers.dtos.response.catalog.ItemResponse;
@@ -10,6 +9,7 @@ import com.bidder.application.mappers.catalog.ItemMapper;
 import com.bidder.application.models.entities.catalog.Auction;
 import com.bidder.application.models.entities.catalog.Item;
 import com.bidder.application.models.entities.catalog.ItemMetadata;
+import com.bidder.application.models.enums.ItemStatus;
 import com.bidder.application.models.enums.catalog.AuctionStatus;
 import com.bidder.application.repositories.catalog.AuctionRepository;
 import com.bidder.application.repositories.catalog.ItemRepository;
@@ -56,19 +56,10 @@ public class ItemService {
         .orElseThrow(() -> new NoSuchElementException("Item not found"));
   }
 
-  public boolean acceptingBids(UUID itemId, AcceptingBidsRequest request) {
-    var itemResult = itemRepository.findById(itemId);
-
-    if (itemResult.isEmpty()) {
-      throw new IllegalStateException("Item does not exist");
-    }
-
-    var item = itemResult.get();
-
-    item.setAcceptingBids(request.acceptingBids());
+  public void updateItemStatus(UUID itemId, ItemStatus status) {
+    var item = getItemById(itemId);
+    item.setItemStatus(status);
     itemRepository.save(item);
-
-    return item.isAcceptingBids();
   }
 
   /**
@@ -78,7 +69,7 @@ public class ItemService {
   public UUID updateHighestBidForItem(UUID itemId, UpdatedBidRequest request) {
     var item = getItemById(itemId);
 
-    if (!item.isAcceptingBids()) {
+    if (ItemStatus.ACCEPTING_BIDS.equals(item.getItemStatus())) {
       return null;
     }
 

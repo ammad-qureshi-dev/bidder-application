@@ -19,6 +19,7 @@ import com.bidder.application.mappers.catalog.PickupLocationMapper;
 import com.bidder.application.models.entities.catalog.Auction;
 import com.bidder.application.models.entities.catalog.Item;
 import com.bidder.application.models.entities.catalog.ItemMetadata;
+import com.bidder.application.models.enums.ItemStatus;
 import com.bidder.application.models.enums.bids.BidStatus;
 import com.bidder.application.models.enums.catalog.AuctionStatus;
 import com.bidder.application.repositories.catalog.AuctionRepository;
@@ -215,6 +216,11 @@ public class AuctionService {
       auction.setAuctionClosedOn(Instant.now());
       auctionRepository.save(auction);
       processCloseAuction(auction);
+
+      // processCloseAuction already told the owner if no item had a bid
+      if (auction.getItems().stream().allMatch(i -> i.getHighestBidId() == null)) {
+        return;
+      }
     }
 
     notifyAuctionStatusToOwner(auction);
@@ -241,6 +247,8 @@ public class AuctionService {
     // set auction to CLOSED
     auction.setAuctionStatus(AuctionStatus.CLOSED);
     auctionRepository.save(auction);
+
+    markItemsWithoutBidsUnsold(auction.getItems());
 
     // items with no bids have a null highestBidId
     var itemsWithBids =
@@ -295,6 +303,12 @@ public class AuctionService {
     }
   }
 
+  private void markItemsWithoutBidsUnsold(List<Item> items) {
+    var unsoldItems = items.stream().filter(i -> i.getHighestBidId() == null).toList();
+    unsoldItems.forEach(i -> i.setItemStatus(ItemStatus.UNSOLD));
+    itemRepository.saveAll(unsoldItems);
+  }
+
   private void closeItemsWithBids(Map<UUID, BidSummaryResponse> bidsByBidId, List<Item> items) {
     if (items == null || items.isEmpty()) {
       log.info("no items provided; no items to close");
@@ -316,7 +330,7 @@ public class AuctionService {
   }
 
   private void setClosingBidDataOnItem(Item item, BidSummaryResponse bid) {
-    item.setAcceptingBids(false);
+    item.setItemStatus(ItemStatus.NOT_ACCEPTING_BIDS);
     item.setHighestBidAmount(bid.amount());
     item.setHighestBidId(bid.id());
     item.setPriceSoldAt(bid.amount());

@@ -1,5 +1,6 @@
 package com.bidder.application.controllers.dtos.response.catalog;
 
+import com.bidder.application.models.enums.ItemStatus;
 import java.math.BigDecimal;
 import java.util.UUID;
 
@@ -11,7 +12,7 @@ public record ItemResponse(
     BigDecimal priceSoldAt,
     UUID highestBidId,
     BigDecimal highestBidAmount,
-    boolean acceptingBids,
+    ItemStatus itemStatus,
     long viewCount,
     BigDecimal incrementAmount,
     int maxBidIncrements) {}
