@@ -4,21 +4,26 @@ package com.bidder.application.services.catalog;
 
 import com.bidder.application.controllers.dtos.request.catalog.UpdatedBidRequest;
 import com.bidder.application.controllers.dtos.response.NextBidRange;
+import com.bidder.application.controllers.dtos.response.catalog.BidWinnerInfo;
 import com.bidder.application.controllers.dtos.response.catalog.ItemResponse;
 import com.bidder.application.mappers.catalog.ItemMapper;
 import com.bidder.application.models.entities.catalog.Auction;
 import com.bidder.application.models.entities.catalog.Item;
 import com.bidder.application.models.entities.catalog.ItemMetadata;
 import com.bidder.application.models.enums.ItemStatus;
+import com.bidder.application.models.enums.bids.BidStatus;
 import com.bidder.application.models.enums.catalog.AuctionStatus;
 import com.bidder.application.repositories.catalog.AuctionRepository;
 import com.bidder.application.repositories.catalog.ItemRepository;
+import com.bidder.application.services.auth.AppUserService;
+import com.bidder.application.services.bids.BidService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +33,11 @@ public class ItemService {
 
   private final ItemRepository itemRepository;
   private final AuctionRepository auctionRepository;
+
+  // lazy: BidService also depends on ItemService
+  @Lazy private final BidService bidService;
+
+  private final AppUserService appUserService;
 
   /**
    * Returns the item and records a view, unless the viewer is the auction owner. Anonymous viewers
@@ -94,6 +104,28 @@ public class ItemService {
    */
   public NextBidRange getNextBidRange(UUID itemId) {
     return nextBidRangeOf(getItemById(itemId));
+  }
+
+  /**
+   * The winning bidder's contact details. Null unless the viewer owns the auction and a bid has
+   * won, so a leading bidder's details aren't exposed while bidding is still open.
+   */
+  public BidWinnerInfo viewItemWinner(UUID itemId, UUID viewerId) {
+    var item = getItemById(itemId);
+    if (!item.getAuction().getOwnerId().equals(viewerId) || item.getHighestBidId() == null) {
+      return null;
+    }
+
+    var bid = bidService.getBidById(item.getHighestBidId());
+    if (!BidStatus.WINNER.equals(bid.getStatus())) {
+      return null;
+    }
+
+    var bidderInfo = appUserService.getAppUserById(bid.getBidderId());
+    var contactInfo = appUserService.getPreferredContactMethod(bid.getBidderId());
+
+    return new BidWinnerInfo(
+        contactInfo.type(), contactInfo.value(), bidderInfo.getDeliveryAddress());
   }
 
   private static NextBidRange nextBidRangeOf(Item item) {

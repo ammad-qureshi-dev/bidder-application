@@ -3,8 +3,10 @@ bidder.app */
 package com.bidder.application.models.entities.auth;
 
 import com.bidder.application.models.entities.BaseEntity;
+import com.bidder.application.models.entities.catalog.PickupLocation;
 import jakarta.annotation.Nullable;
 import jakarta.persistence.*;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.Collection;
 import java.util.List;
@@ -51,6 +53,11 @@ public class AppUser extends BaseEntity implements UserDetails {
   @Enumerated(EnumType.STRING)
   @Builder.Default
   private UserRole role = UserRole.USER;
+
+  @Valid
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "pickup_location", columnDefinition = "jsonb")
+  private PickupLocation deliveryAddress;
 
   public AppUser(UUID id, String email, String phoneNumber, String password) {
     this.id = id;
