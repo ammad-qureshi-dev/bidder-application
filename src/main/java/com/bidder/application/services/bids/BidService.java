@@ -372,7 +372,7 @@ public class BidService {
 
     item = itemResponse.get();
 
-    if (ItemStatus.ACCEPTING_BIDS.equals(item.itemStatus())) {
+    if (!ItemStatus.ACCEPTING_BIDS.equals(item.itemStatus())) {
       throw new IllegalStateException(
           "Item cannot accept anymore bids. A winner has been chosen already. Feel free to browse other items");
     }
