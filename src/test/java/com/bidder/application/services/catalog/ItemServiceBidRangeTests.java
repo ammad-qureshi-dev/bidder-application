@@ -18,6 +18,8 @@ import com.bidder.application.models.enums.ItemStatus;
 import com.bidder.application.models.enums.catalog.AuctionStatus;
 import com.bidder.application.repositories.catalog.AuctionRepository;
 import com.bidder.application.repositories.catalog.ItemRepository;
+import com.bidder.application.services.auth.AppUserService;
+import com.bidder.application.services.bids.BidService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
@@ -31,7 +33,11 @@ class ItemServiceBidRangeTests {
 
   private final ItemRepository itemRepository = mock(ItemRepository.class);
   private final ItemService itemService =
-      new ItemService(itemRepository, mock(AuctionRepository.class));
+      new ItemService(
+          itemRepository,
+          mock(AuctionRepository.class),
+          mock(BidService.class),
+          mock(AppUserService.class));
 
   @ParameterizedTest
   @ValueSource(strings = {"110", "120.00", "150"})

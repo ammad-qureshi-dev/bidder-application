@@ -268,6 +268,13 @@ class MonolithIntegrationTests {
     // events still go to the notification topic consumed by notification-service
     verify(kafkaTemplate, atLeastOnce()).send(eq("notification"), any());
 
+    // a leading bidder's contact details stay private until their bid wins, even from the owner
+    var winnerUrl = "/catalog/api/v1/item/view/" + itemId + "/winner";
+    mockMvc
+        .perform(get(winnerUrl).cookie(tokenFor(ownerId)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data").isEmpty());
+
     // closing the auction marks the highest bid as the winner
     mockMvc
         .perform(
@@ -296,6 +303,22 @@ class MonolithIntegrationTests {
         .andExpect(jsonPath("$.data[?(@.title == 'Lamp')].sold").value(true))
         .andExpect(jsonPath("$.data[?(@.title == 'Vase')].itemStatus").value("UNSOLD"))
         .andExpect(jsonPath("$.data[?(@.title == 'Vase')].sold").value(false));
+
+    // only the owner can see who won
+    var bidderEmail = appUserRepository.findById(bidderId).orElseThrow().getEmail();
+    mockMvc
+        .perform(get(winnerUrl).cookie(tokenFor(ownerId)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.preferredContactType").value("EMAIL"))
+        .andExpect(jsonPath("$.data.contactInfo").value(bidderEmail));
+    mockMvc
+        .perform(get(winnerUrl).cookie(tokenFor(bidderId)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data").isEmpty());
+    mockMvc
+        .perform(get(winnerUrl))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data").isEmpty());
   }
 
   @Test
@@ -311,6 +334,10 @@ class MonolithIntegrationTests {
     mockMvc
         .perform(get("/catalog/api/v1/item/view/" + ids[1]))
         .andExpect(jsonPath("$.data.itemStatus").value("UNSOLD"));
+    mockMvc
+        .perform(get("/catalog/api/v1/item/view/" + ids[1] + "/winner").cookie(tokenFor(ownerId)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data").isEmpty());
     verify(kafkaTemplate, times(1)).send(eq("notification"), any());
   }
 

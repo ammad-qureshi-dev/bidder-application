@@ -3,6 +3,7 @@ bidder.app */
 package com.bidder.application.controllers.catalog;
 
 import com.bidder.application.controllers.dtos.response.NextBidRange;
+import com.bidder.application.controllers.dtos.response.catalog.BidWinnerInfo;
 import com.bidder.application.controllers.dtos.response.catalog.ItemResponse;
 import com.bidder.application.controllers.message.ApiResponse;
 import com.bidder.application.models.entities.auth.AppUser;
@@ -28,6 +29,15 @@ public class ItemController {
     var viewerId = appUser != null ? appUser.getId() : null;
     var item = itemService.viewItem(itemId, viewerId);
     return ResponseEntity.ok().body(ApiResponse.<ItemResponse>builder().data(item).build());
+  }
+
+  @GetMapping("/view/{itemId}/winner")
+  public ResponseEntity<ApiResponse<BidWinnerInfo>> getItemWinner(
+      @PathVariable UUID itemId, @AuthenticationPrincipal AppUser appUser) {
+    // public path: appUser is null when the viewer isn't logged in
+    var viewerId = appUser != null ? appUser.getId() : null;
+    var winner = itemService.viewItemWinner(itemId, viewerId);
+    return ResponseEntity.ok().body(ApiResponse.<BidWinnerInfo>builder().data(winner).build());
   }
 
   // same data as /view/{itemId} without counting a view: for lookups that aren't someone opening
