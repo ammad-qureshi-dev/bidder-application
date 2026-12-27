@@ -34,7 +34,7 @@ public class ItemMapper {
         entity.getPriceSoldAt(),
         entity.getHighestBidId(),
         entity.getHighestBidAmount(),
-        entity.isAcceptingBids(),
+        entity.getItemStatus(),
         entity.getItemMetadata() != null ? entity.getItemMetadata().getViewCount() : 0,
         ItemMetadata.incrementAmountOf(entity.getItemMetadata()),
         ItemMetadata.maxBidIncrementsOf(entity.getItemMetadata()));
@@ -52,7 +52,8 @@ public class ItemMapper {
         i.getTitle(),
         i.getDescription(),
         i.getMinimumPrice(),
-        sold);
+        sold,
+        i.getItemStatus());
   }
 
   private static ItemMetadata getMetaData(Integer maxBidIncrements, BigDecimal incrementAmount) {

@@ -3,6 +3,7 @@ bidder.app */
 package com.bidder.application.models.entities.catalog;
 
 import com.bidder.application.models.entities.BaseEntity;
+import com.bidder.application.models.enums.ItemStatus;
 import com.bidder.application.utils.Constants;
 import jakarta.persistence.*;
 import jakarta.validation.Valid;
@@ -50,7 +51,9 @@ public class Item extends BaseEntity {
   private UUID highestBidId;
   private BigDecimal highestBidAmount;
 
-  @Builder.Default private boolean acceptingBids = true;
+  @Enumerated(EnumType.STRING)
+  @Builder.Default
+  private ItemStatus itemStatus = ItemStatus.ACCEPTING_BIDS;
 
   @Valid
   @JdbcTypeCode(SqlTypes.JSON)

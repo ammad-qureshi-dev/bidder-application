@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -28,6 +29,7 @@ import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import models.ContactType;
@@ -162,7 +164,8 @@ class MonolithIntegrationTests {
 				  "title": "Monolith test auction",
 				  "startTime": "%s",
 				  "endTime": "%s",
-				  "biddingItems": [{"title": "Lamp", "description": "desk lamp", "minimumPrice": 10}],
+				  "biddingItems": [{"title": "Lamp", "description": "desk lamp", "minimumPrice": 10},
+				                   {"title": "Vase", "description": "gets no bids"}],
 				  "categories": ["OTHER"],
 				  "pickupLocation": {"unit": 1, "street": "1 Main St", "city": "Toronto", "postalCode": "M1M1M1",
 				                     "state": "ON", "country": "CA"}
@@ -186,8 +189,11 @@ class MonolithIntegrationTests {
             .perform(get("/catalog/api/v1/auction/view/" + auctionId))
             .andExpect(status().isOk())
             .andReturn();
-    String itemId =
-        JsonPath.read(viewAuction.getResponse().getContentAsString(), "$.data.items[0].id");
+    List<String> lampIds =
+        JsonPath.read(
+            viewAuction.getResponse().getContentAsString(),
+            "$.data.items[?(@.title == 'Lamp')].id");
+    var itemId = lampIds.getFirst();
 
     // a bid far above the allowed range is saved as rejected and doesn't take the lead
     var hugeBidJson =
@@ -235,7 +241,8 @@ class MonolithIntegrationTests {
         .perform(get("/catalog/api/v1/item/view/" + itemId))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.highestBidId").value(bidId))
-        .andExpect(jsonPath("$.data.highestBidAmount").value(10));
+        .andExpect(jsonPath("$.data.highestBidAmount").value(10))
+        .andExpect(jsonPath("$.data.itemStatus").value("ACCEPTING_BIDS"));
 
     var bids =
         mockMvc
@@ -276,6 +283,35 @@ class MonolithIntegrationTests {
     String closedBidStatus =
         JsonPath.read(closedBids.getResponse().getContentAsString(), "$.data[0].status");
     assertThat(closedBidStatus).isEqualTo("WINNER");
+
+    // and marks the item as sold, and the one without bids as unsold
+    mockMvc
+        .perform(get("/catalog/api/v1/item/view/" + itemId))
+        .andExpect(jsonPath("$.data.itemStatus").value("NOT_ACCEPTING_BIDS"))
+        .andExpect(jsonPath("$.data.highestBidId").value(bidId))
+        .andExpect(jsonPath("$.data.priceSoldAt").value(10));
+    mockMvc
+        .perform(get("/catalog/api/v1/auction/" + auctionId + "/items"))
+        .andExpect(jsonPath("$.data[?(@.title == 'Lamp')].itemStatus").value("NOT_ACCEPTING_BIDS"))
+        .andExpect(jsonPath("$.data[?(@.title == 'Lamp')].sold").value(true))
+        .andExpect(jsonPath("$.data[?(@.title == 'Vase')].itemStatus").value("UNSOLD"))
+        .andExpect(jsonPath("$.data[?(@.title == 'Vase')].sold").value(false));
+  }
+
+  @Test
+  void closingAnAuctionWithoutBidsMarksItemsUnsoldAndEmailsTheOwnerOnce() throws Exception {
+    var ownerId = saveUser("Una Unsold");
+    var ids = createAuctionWithItem(ownerId);
+
+    mockMvc
+        .perform(
+            put("/catalog/api/v1/auction/" + ids[0] + "/status/CLOSED").cookie(tokenFor(ownerId)))
+        .andExpect(status().isOk());
+
+    mockMvc
+        .perform(get("/catalog/api/v1/item/view/" + ids[1]))
+        .andExpect(jsonPath("$.data.itemStatus").value("UNSOLD"));
+    verify(kafkaTemplate, times(1)).send(eq("notification"), any());
   }
 
   @Test

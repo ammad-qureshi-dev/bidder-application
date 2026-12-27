@@ -5,7 +5,6 @@ package com.bidder.application.services.bids;
 import com.bidder.application.configs.kafka.EventTopics;
 import com.bidder.application.controllers.dtos.request.bids.BidRejectRequest;
 import com.bidder.application.controllers.dtos.request.bids.BidRequest;
-import com.bidder.application.controllers.dtos.request.catalog.AcceptingBidsRequest;
 import com.bidder.application.controllers.dtos.request.catalog.UpdatedBidRequest;
 import com.bidder.application.controllers.dtos.response.bids.BidSummaryResponse;
 import com.bidder.application.controllers.dtos.response.catalog.ItemResponse;
@@ -14,6 +13,7 @@ import com.bidder.application.controllers.message.ApiResponse;
 import com.bidder.application.controllers.message.ResponseType;
 import com.bidder.application.mappers.bids.BidMapper;
 import com.bidder.application.models.entities.bids.Bid;
+import com.bidder.application.models.enums.ItemStatus;
 import com.bidder.application.models.enums.bids.BidStatus;
 import com.bidder.application.repositories.bids.BidRepository;
 import com.bidder.application.services.admin.AppConfigurationService;
@@ -171,7 +171,7 @@ public class BidService {
                 "auctionUrl",
                 generateAuctionHomeUrl())));
 
-    itemService.acceptingBids(item.id(), new AcceptingBidsRequest(false));
+    itemService.updateItemStatus(item.id(), ItemStatus.NOT_ACCEPTING_BIDS);
   }
 
   public boolean isBidOwner(UUID bidId, UUID userId) {
@@ -372,7 +372,7 @@ public class BidService {
 
     item = itemResponse.get();
 
-    if (!item.acceptingBids()) {
+    if (ItemStatus.ACCEPTING_BIDS.equals(item.itemStatus())) {
       throw new IllegalStateException(
           "Item cannot accept anymore bids. A winner has been chosen already. Feel free to browse other items");
     }

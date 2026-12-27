@@ -14,6 +14,7 @@ import com.bidder.application.controllers.dtos.request.catalog.UpdatedBidRequest
 import com.bidder.application.models.entities.catalog.Auction;
 import com.bidder.application.models.entities.catalog.Item;
 import com.bidder.application.models.entities.catalog.ItemMetadata;
+import com.bidder.application.models.enums.ItemStatus;
 import com.bidder.application.models.enums.catalog.AuctionStatus;
 import com.bidder.application.repositories.catalog.AuctionRepository;
 import com.bidder.application.repositories.catalog.ItemRepository;
@@ -23,6 +24,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class ItemServiceBidRangeTests {
@@ -91,6 +93,18 @@ class ItemServiceBidRangeTests {
   @Test
   void rejectsMissingAmount() {
     assertRejected(item("100", null, "10", 1), null, "required");
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = ItemStatus.class, names = "ACCEPTING_BIDS", mode = EnumSource.Mode.EXCLUDE)
+  void onlyTakesBidsWhileAcceptingBids(ItemStatus status) {
+    var item = item("100", null, "10", 5);
+    item.setItemStatus(status);
+
+    bid(item, "110");
+
+    assertThat(item.getHighestBidAmount()).isEqualByComparingTo("100");
+    verify(itemRepository, never()).save(any());
   }
 
   private void assertRejected(Item item, String amount, String message) {
