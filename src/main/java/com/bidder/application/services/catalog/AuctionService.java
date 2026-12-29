@@ -204,6 +204,10 @@ public class AuctionService {
             "Auction is " + AuctionStatus.CLOSED + ", cannot perform update");
       }
 
+      if (status.equals(AuctionStatus.LIVE)) {
+        auction.setStartTime(Instant.now());
+      }
+
       auction.setAuctionStatus(status);
       auctionRepository.save(auction);
     } else if (status.equals(AuctionStatus.CLOSED)) {
